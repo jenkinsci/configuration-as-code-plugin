@@ -63,9 +63,10 @@ public class SelfConfigurator extends BaseConfigurator<ConfigurationContext>
             }
             instance.setDecryption(new ConfigurationContext.DecryptionConfiguration());
             try {
-                instance.getDecryption()
-                        .setJwe(new ConfigurationContext.JweConfiguration(
-                                keyFile.asScalar().getValue()));
+                String resolvedKeyFile = context.getSecretSourceResolver()
+                        .resolve(keyFile.asScalar().toString());
+
+                instance.getDecryption().setJwe(new ConfigurationContext.JweConfiguration(resolvedKeyFile));
             } catch (IllegalArgumentException e) {
                 throw ConfiguratorException.from(keyFile, e.getMessage());
             }

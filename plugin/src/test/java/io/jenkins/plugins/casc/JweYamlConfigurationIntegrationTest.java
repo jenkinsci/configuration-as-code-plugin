@@ -1,5 +1,9 @@
 package io.jenkins.plugins.casc;
 
+import static com.nimbusds.jose.EncryptionMethod.A256GCM;
+import static com.nimbusds.jose.JWEAlgorithm.RSA_OAEP_256;
+import static io.jenkins.plugins.casc.ConfigurationAsCode.get;
+import static io.jenkins.plugins.casc.core.CNodeInterpolator.interpolate;
 import static io.jenkins.plugins.casc.impl.JweEncryptionEngine.KEY_ENV;
 import static io.jenkins.plugins.casc.impl.JweEncryptionEngine.KEY_PROP;
 import static java.lang.System.clearProperty;
@@ -9,6 +13,11 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.Files.createTempFile;
 import static java.nio.file.Files.isReadable;
 import static java.nio.file.Files.writeString;
+import static java.util.Base64.getMimeEncoder;
+import static java.util.Base64.getUrlEncoder;
+import static jenkins.model.Jenkins.ADMINISTER;
+import static jenkins.model.Jenkins.SYSTEM_READ;
+import static net.sf.json.JSONArray.fromObject;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
@@ -20,9 +29,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import com.nimbusds.jose.JWEHeader;
+import com.nimbusds.jose.JWEObject;
+import com.nimbusds.jose.Payload;
+import com.nimbusds.jose.crypto.RSAEncrypter;
 import hudson.ProxyConfiguration;
 import hudson.util.Secret;
-import io.jenkins.plugins.casc.core.CNodeInterpolator;
 import io.jenkins.plugins.casc.model.CNode;
 import io.jenkins.plugins.casc.model.Scalar;
 import io.jenkins.plugins.casc.model.Source;
@@ -31,6 +43,7 @@ import java.io.ByteArrayOutputStream;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
@@ -38,10 +51,8 @@ import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.RSAPublicKeySpec;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.Map;
 import jenkins.model.Jenkins;
-import net.sf.json.JSONArray;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
 import org.htmlunit.WebResponse;
@@ -101,7 +112,7 @@ class JweYamlConfigurationIntegrationTest {
                 """.formatted(yamlPath(fixture.keyFile), fixture.encrypt(secretFirst));
 
         Path configBefore = writeYaml("decryption-first.yaml", yamlDecryptionFirst);
-        ConfigurationAsCode.get().configure(configBefore.toUri().toString());
+        get().configure(configBefore.toUri().toString());
         assertThat(j.jenkins.getSystemMessage(), equalTo(secretFirst));
 
         String yamlJenkinsFirst = """
@@ -114,11 +125,11 @@ class JweYamlConfigurationIntegrationTest {
                 """.formatted(fixture.encrypt(secretAfter), yamlPath(fixture.keyFile));
 
         Path configAfter = writeYaml("jenkins-first.yaml", yamlJenkinsFirst);
-        ConfigurationAsCode.get().configure(configAfter.toUri().toString());
+        get().configure(configAfter.toUri().toString());
         assertThat(j.jenkins.getSystemMessage(), equalTo(secretAfter));
 
         ByteArrayOutputStream exportStream = new ByteArrayOutputStream();
-        ConfigurationAsCode.get().export(exportStream);
+        get().export(exportStream);
         String exported = exportStream.toString(UTF_8);
         assertThat(exported, containsString(secretAfter));
         assertThat(exported, not(containsString("decryption:")));
@@ -130,8 +141,8 @@ class JweYamlConfigurationIntegrationTest {
     void decryptionConfigurationRequiresJweKeyFile(JenkinsRule j) throws Exception {
         Path config = writeYaml("missing-jwe-key-file.yaml", "configuration-as-code:\n  decryption: {}\n");
 
-        ConfiguratorException exception = assertThrows(
-                ConfiguratorException.class, () -> ConfigurationAsCode.get().checkWith(YamlSource.of(config)));
+        ConfiguratorException exception =
+                assertThrows(ConfiguratorException.class, () -> get().checkWith(YamlSource.of(config)));
 
         assertThat(exception.getErrorMessage(), containsString("Missing required configuration"));
         assertThat(exception.getErrorMessage(), containsString("decryption.jwe.keyFile"));
@@ -145,8 +156,8 @@ class JweYamlConfigurationIntegrationTest {
               decryption: {}
             """);
 
-        ConfiguratorException missingJweException = assertThrows(
-                ConfiguratorException.class, () -> ConfigurationAsCode.get().checkWith(YamlSource.of(missingJwe)));
+        ConfiguratorException missingJweException =
+                assertThrows(ConfiguratorException.class, () -> get().checkWith(YamlSource.of(missingJwe)));
 
         assertThat(missingJweException.getErrorMessage(), containsString("Missing required configuration"));
         assertThat(missingJweException.getErrorMessage(), containsString("decryption.jwe.keyFile"));
@@ -157,8 +168,8 @@ class JweYamlConfigurationIntegrationTest {
                 jwe: {}
             """);
 
-        ConfiguratorException missingKeyFileException = assertThrows(
-                ConfiguratorException.class, () -> ConfigurationAsCode.get().checkWith(YamlSource.of(missingKeyFile)));
+        ConfiguratorException missingKeyFileException =
+                assertThrows(ConfiguratorException.class, () -> get().checkWith(YamlSource.of(missingKeyFile)));
 
         assertThat(missingKeyFileException.getErrorMessage(), containsString("Missing required configuration"));
         assertThat(missingKeyFileException.getErrorMessage(), containsString("decryption.jwe.keyFile"));
@@ -174,16 +185,16 @@ class JweYamlConfigurationIntegrationTest {
                   keyFile: "relative/private-key.pem"
             """);
 
-        ConfiguratorException exception = assertThrows(
-                ConfiguratorException.class, () -> ConfigurationAsCode.get().checkWith(YamlSource.of(config)));
+        ConfiguratorException exception =
+                assertThrows(ConfiguratorException.class, () -> get().checkWith(YamlSource.of(config)));
 
         assertThat(exception.getErrorMessage(), containsString("absolute"));
     }
 
     @Test
     void checkWithAndCheckEndpointResolveYamlKeyBeforeValidationAndProtectNonAdmins(JenkinsRule j) throws Exception {
-        boolean systemReadWasEnabled = Jenkins.SYSTEM_READ.getEnabled();
-        Jenkins.SYSTEM_READ.setEnabled(true);
+        boolean systemReadWasEnabled = SYSTEM_READ.getEnabled();
+        SYSTEM_READ.setEnabled(true);
         try {
             RsaFixture fixture = new RsaFixture(tempDir, "check-endpoint.pem");
             String encryptedFormatter = fixture.encrypt("rawHtml");
@@ -201,21 +212,21 @@ class JweYamlConfigurationIntegrationTest {
                     """.formatted(encryptedFormatter, encryptedExecutors, yamlPath(fixture.keyFile));
 
             Path validConfig = writeYaml("check-valid.yaml", validYaml);
-            Map<Source, String> issues = ConfigurationAsCode.get().checkWith(YamlSource.of(validConfig));
+            Map<Source, String> issues = get().checkWith(YamlSource.of(validConfig));
             assertThat(issues.entrySet(), is(empty()));
 
             j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
             j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
-                    .grant(Jenkins.ADMINISTER)
+                    .grant(ADMINISTER)
                     .everywhere()
                     .to("admin")
-                    .grant(Jenkins.READ, Jenkins.SYSTEM_READ)
+                    .grant(Jenkins.READ, SYSTEM_READ)
                     .everywhere()
                     .to("systemReader"));
 
             WebResponse adminOk = postCheck(j, "admin", validYaml);
             assertThat(adminOk.getStatusCode(), is(200));
-            assertThat(JSONArray.fromObject(adminOk.getContentAsString()).size(), is(0));
+            assertThat(fromObject(adminOk.getContentAsString()).size(), is(0));
 
             String invalidRealmYaml = """
                     jenkins:
@@ -246,7 +257,7 @@ class JweYamlConfigurationIntegrationTest {
             assertThat(readerResponse.getContentAsString(), not(containsString(secretMessage)));
             assertThat(readerResponse.getContentAsString(), not(containsString("does not exist")));
         } finally {
-            Jenkins.SYSTEM_READ.setEnabled(systemReadWasEnabled);
+            SYSTEM_READ.setEnabled(systemReadWasEnabled);
         }
     }
 
@@ -273,8 +284,7 @@ class JweYamlConfigurationIntegrationTest {
         Path source1 = writeYaml("01-decryption.yaml", decryptionAndPolicyYaml);
         Path source2 = writeYaml("02-jenkins.yaml", jenkinsYaml);
 
-        ConfigurationAsCode.get()
-                .configure(source1.toUri().toString(), source2.toUri().toString());
+        get().configure(source1.toUri().toString(), source2.toUri().toString());
         assertThat(j.jenkins.getSystemMessage(), equalTo(secret));
 
         String strictYaml = """
@@ -285,8 +295,8 @@ class JweYamlConfigurationIntegrationTest {
                       unknownNestedAttr: rejected
                 """.formatted(yamlPath(fixture.keyFile));
         Path strictFile = writeYaml("strict-unknown.yaml", strictYaml);
-        assertThrows(UnknownAttributesException.class, () -> ConfigurationAsCode.get()
-                .configure(strictFile.toUri().toString()));
+        assertThrows(UnknownAttributesException.class, () -> get().configure(
+                        strictFile.toUri().toString()));
     }
 
     @Test
@@ -368,8 +378,8 @@ class JweYamlConfigurationIntegrationTest {
         environmentVariables.set(KEY_ENV, null);
         Path noDecryptionYaml = writeYaml(
                 "missing-decryption.yaml", "jenkins:\n  systemMessage: \"${decrypt:jwe:" + ciphertext + "}\"\n");
-        ConfiguratorException noSourceEx = assertThrows(ConfiguratorException.class, () -> ConfigurationAsCode.get()
-                .configure(noDecryptionYaml.toUri().toString()));
+        ConfiguratorException noSourceEx = assertThrows(ConfiguratorException.class, () -> get().configure(
+                        noDecryptionYaml.toUri().toString()));
         assertTrue(
                 hasMessageInCauseChain(noSourceEx, "not configured"),
                 "Missing decryption key source should preserve clear configuration cause");
@@ -418,14 +428,13 @@ class JweYamlConfigurationIntegrationTest {
                   securityRealm: "non-existent-realm"
                 """.formatted(yamlPath(firstFixture.keyFile));
         Path failingFile = writeYaml("failing-followup.yaml", failingYaml);
-        assertThrows(
-                ConfiguratorException.class, () -> ConfigurationAsCode.get().checkWith(YamlSource.of(failingFile)));
+        assertThrows(ConfiguratorException.class, () -> get().checkWith(YamlSource.of(failingFile)));
 
         Path noKeyYaml = writeYaml(
                 "no-decryption-followup.yaml",
                 "jenkins:\n  systemMessage: \"${decrypt:jwe:" + firstCiphertext + "}\"\n");
-        assertThrows(ConfiguratorException.class, () -> ConfigurationAsCode.get()
-                .configure(noKeyYaml.toUri().toString()));
+        assertThrows(ConfiguratorException.class, () -> get().configure(
+                        noKeyYaml.toUri().toString()));
 
         ConfigurationContext ctx1 = new ConfigurationContext(ConfiguratorRegistry.get());
         ctx1.getDecryption().setJwe(new ConfigurationContext.JweConfiguration(firstFixture.keyFile.toString()));
@@ -435,9 +444,8 @@ class JweYamlConfigurationIntegrationTest {
 
         ConfigurationContext unconfiguredCtx = new ConfigurationContext(ConfiguratorRegistry.get());
 
-        CNode interpolated1 = CNodeInterpolator.interpolate(new Scalar("${decrypt:jwe:" + firstCiphertext + "}"), ctx1);
-        CNode interpolated2 =
-                CNodeInterpolator.interpolate(new Scalar("${decrypt:jwe:" + secondCiphertext + "}"), ctx2);
+        CNode interpolated1 = interpolate(new Scalar("${decrypt:jwe:" + firstCiphertext + "}"), ctx1);
+        CNode interpolated2 = interpolate(new Scalar("${decrypt:jwe:" + secondCiphertext + "}"), ctx2);
         assertThat(interpolated1.asScalar().getValue(), equalTo("first-secret"));
         assertThat(interpolated2.asScalar().getValue(), equalTo("second-secret"));
 
@@ -458,7 +466,7 @@ class JweYamlConfigurationIntegrationTest {
         Path propOnlyConfig = writeYaml(
                 "prop-only.yaml",
                 "jenkins:\n  systemMessage: \"${decrypt:jwe:" + propFixture.encrypt("prop-compat-secret") + "}\"\n");
-        ConfigurationAsCode.get().configure(propOnlyConfig.toUri().toString());
+        get().configure(propOnlyConfig.toUri().toString());
         assertThat(j.jenkins.getSystemMessage(), equalTo("prop-compat-secret"));
 
         clearProperty(KEY_PROP);
@@ -467,7 +475,7 @@ class JweYamlConfigurationIntegrationTest {
         Path envOnlyConfig = writeYaml(
                 "env-only.yaml",
                 "jenkins:\n  systemMessage: \"${decrypt:jwe:" + envFixture.encrypt("env-compat-secret") + "}\"\n");
-        ConfigurationAsCode.get().configure(envOnlyConfig.toUri().toString());
+        get().configure(envOnlyConfig.toUri().toString());
         assertThat(j.jenkins.getSystemMessage(), equalTo("env-compat-secret"));
 
         environmentVariables.set(KEY_ENV, null);
@@ -493,7 +501,7 @@ class JweYamlConfigurationIntegrationTest {
                 """.formatted(yamlPath(yamlFixture.keyFile), yamlFixture.encrypt("jwe-compat-part"), aqEncrypted);
 
         Path combinedFile = writeYaml("combined-compat.yaml", combinedYaml);
-        ConfigurationAsCode.get().configure(combinedFile.toUri().toString());
+        get().configure(combinedFile.toUri().toString());
 
         assertThat(j.jenkins.getSystemMessage(), equalTo("jwe-compat-part-plain-env-value-fallback"));
         ProxyConfiguration proxy = j.jenkins.proxy;
@@ -512,17 +520,78 @@ class JweYamlConfigurationIntegrationTest {
                     secretPassword: "${decrypt:jwe:%s}"
                 """.formatted(yamlPath(yamlFixture.keyFile), yamlFixture.encrypt(jweProxySecret));
         Path secretFieldFile = writeYaml("secret-field-jwe.yaml", secretFieldYaml);
-        ConfigurationAsCode.get().configure(secretFieldFile.toUri().toString());
+        get().configure(secretFieldFile.toUri().toString());
 
         assertThat(j.jenkins.proxy.getSecretPassword().getPlainText(), equalTo(jweProxySecret));
         assertThat(j.jenkins.proxy.getSecretPassword().getEncryptedValue(), startsWith("{AQ"));
 
         ByteArrayOutputStream exportOut = new ByteArrayOutputStream();
-        ConfigurationAsCode.get().export(exportOut);
+        get().export(exportOut);
         String exported = exportOut.toString(UTF_8);
         assertThat(exported, containsString("{AQ"));
         assertThat(exported, not(containsString(jweProxySecret)));
         assertThat(exported, not(containsString("decryption:")));
+    }
+
+    @Test
+    void resolvesEnvironmentVariableInJweKeyFilePath(JenkinsRule j) throws Exception {
+        RsaFixture fixture = new RsaFixture(tempDir, "env-variable-key.pem");
+        environmentVariables.set("JWE_KEY_PATH", yamlPath(fixture.keyFile));
+
+        String secret = "resolved-env-key-path-secret";
+        String yaml = """
+            configuration-as-code:
+              decryption:
+                jwe:
+                  keyFile: "${JWE_KEY_PATH}"
+            jenkins:
+              systemMessage: "${decrypt:jwe:%s}"
+            """.formatted(fixture.encrypt(secret));
+
+        Path config = writeYaml("env-variable-key-path.yaml", yaml);
+        ConfigurationAsCode.get().configure(config.toUri().toString());
+
+        assertThat(j.jenkins.getSystemMessage(), equalTo(secret));
+    }
+
+    @Test
+    void resolvesEmbeddedEnvironmentVariableInJweKeyFilePath(JenkinsRule j) throws Exception {
+        RsaFixture fixture = new RsaFixture(tempDir, "embedded-variable-key.pem");
+        environmentVariables.set("JWE_KEY_DIRECTORY", tempDir.toAbsolutePath().toString());
+        environmentVariables.set("JWE_KEY_NAME", fixture.keyFile.getFileName().toString());
+
+        String secret = "resolved-embedded-env-key-path-secret";
+        String yaml = """
+            configuration-as-code:
+              decryption:
+                jwe:
+                  keyFile: "${JWE_KEY_DIRECTORY}/${JWE_KEY_NAME}"
+            jenkins:
+              systemMessage: "${decrypt:jwe:%s}"
+            """.formatted(fixture.encrypt(secret));
+
+        Path config = writeYaml("embedded-env-key-path.yaml", yaml);
+        ConfigurationAsCode.get().configure(config.toUri().toString());
+
+        assertThat(j.jenkins.getSystemMessage(), equalTo(secret));
+    }
+
+    @Test
+    @SuppressWarnings("unused")
+    void rejectsRelativePathAfterResolvingEnvironmentVariable(JenkinsRule j) throws Exception {
+        environmentVariables.set("JWE_KEY_PATH", "relative/private-key.pem");
+
+        Path config = writeYaml("relative-resolved-key-path.yaml", """
+            configuration-as-code:
+              decryption:
+                jwe:
+                  keyFile: "${JWE_KEY_PATH}"
+            """);
+
+        ConfiguratorException exception = assertThrows(
+                ConfiguratorException.class, () -> ConfigurationAsCode.get().checkWith(YamlSource.of(config)));
+
+        assertThat(exception.getErrorMessage(), containsString("absolute"));
     }
 
     private void configureWithMessage(Path yamlKeyFile, String systemMessageValue) throws Exception {
@@ -536,7 +605,7 @@ class JweYamlConfigurationIntegrationTest {
                 """.formatted(yamlPath(yamlKeyFile), systemMessageValue);
         Path configFile = createTempFile(tempDir, "casc-config", ".yaml");
         writeString(configFile, yaml, UTF_8);
-        ConfigurationAsCode.get().configure(configFile.toUri().toString());
+        get().configure(configFile.toUri().toString());
     }
 
     private Path writeYaml(String fileName, String content) throws Exception {
@@ -581,27 +650,24 @@ class JweYamlConfigurationIntegrationTest {
             generator.initialize(2048);
             keyPair = generator.generateKeyPair();
             keyFile = directory.resolve(fileName);
-            String encoded = Base64.getMimeEncoder(64, new byte[] {'\n'})
+            String encoded = getMimeEncoder(64, new byte[] {'\n'})
                     .encodeToString(keyPair.getPrivate().getEncoded());
             writeString(keyFile, "-----BEGIN PRIVATE KEY-----\n" + encoded + "\n-----END PRIVATE KEY-----\n", UTF_8);
             RSAPrivateCrtKey privateKey = (RSAPrivateCrtKey) keyPair.getPrivate();
             RSAPublicKeySpec publicKeySpec =
                     new RSAPublicKeySpec(privateKey.getModulus(), privateKey.getPublicExponent());
             byte[] hash = MessageDigest.getInstance("SHA-256")
-                    .digest(java.security.KeyFactory.getInstance("RSA")
+                    .digest(KeyFactory.getInstance("RSA")
                             .generatePublic(publicKeySpec)
                             .getEncoded());
-            kid = Base64.getUrlEncoder().withoutPadding().encodeToString(Arrays.copyOf(hash, 8));
+            kid = getUrlEncoder().withoutPadding().encodeToString(Arrays.copyOf(hash, 8));
         }
 
         String encrypt(String plaintext) throws Exception {
-            com.nimbusds.jose.JWEHeader header = new com.nimbusds.jose.JWEHeader.Builder(
-                            com.nimbusds.jose.JWEAlgorithm.RSA_OAEP_256, com.nimbusds.jose.EncryptionMethod.A256GCM)
-                    .keyID(kid)
-                    .build();
-            com.nimbusds.jose.JWEObject jwe =
-                    new com.nimbusds.jose.JWEObject(header, new com.nimbusds.jose.Payload(plaintext));
-            jwe.encrypt(new com.nimbusds.jose.crypto.RSAEncrypter((RSAPublicKey) keyPair.getPublic()));
+            JWEHeader header =
+                    new JWEHeader.Builder(RSA_OAEP_256, A256GCM).keyID(kid).build();
+            JWEObject jwe = new JWEObject(header, new Payload(plaintext));
+            jwe.encrypt(new RSAEncrypter((RSAPublicKey) keyPair.getPublic()));
             return jwe.serialize();
         }
     }

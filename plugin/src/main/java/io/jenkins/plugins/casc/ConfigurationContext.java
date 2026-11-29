@@ -10,6 +10,7 @@ import java.util.List;
 import org.apache.commons.lang3.math.NumberUtils;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
+import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.Stapler;
 
 /**
@@ -141,6 +142,9 @@ public class ConfigurationContext implements ConfiguratorRegistry {
     public static class DecryptionConfiguration {
         private JweConfiguration jwe;
 
+        @DataBoundConstructor
+        public DecryptionConfiguration() {}
+
         public JweConfiguration getJwe() {
             return jwe;
         }
@@ -155,6 +159,7 @@ public class ConfigurationContext implements ConfiguratorRegistry {
             // lgtm[jenkins/plaintext-storage]
             String keyFile) {
 
+        @DataBoundConstructor
         public JweConfiguration {
             if (keyFile == null || keyFile.isBlank()) {
                 throw new IllegalArgumentException(
