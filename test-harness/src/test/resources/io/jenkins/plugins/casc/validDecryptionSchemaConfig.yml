@@ -1,0 +1,4 @@
+configuration-as-code:
+  decryption:
+    jwe:
+      keyFile: /run/secrets/casc/private-key.pem

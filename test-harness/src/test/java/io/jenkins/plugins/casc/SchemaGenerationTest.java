@@ -9,6 +9,7 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -82,6 +83,26 @@ class SchemaGenerationTest {
     @Test
     void validSelfConfigurator(JenkinsConfiguredWithCodeRule j) throws Exception {
         assertThat(validateSchema(convertYamlFileToJson(this, "validSelfConfig.yml")), empty());
+    }
+
+    @Test
+    void decryptionConfigurationIsRepresentedInSchema(JenkinsConfiguredWithCodeRule j) throws Exception {
+        JSONObject schema = generateSchema();
+        JSONObject configurationAsCode = schema.getJSONObject("properties").getJSONObject("configuration-as-code");
+        JSONObject decryption = configurationAsCode.getJSONObject("properties").getJSONObject("decryption");
+        JSONObject decryptionDefinition = schema.getJSONObject("definitions")
+                .getJSONObject(decryption.getString("$ref").substring("#/definitions/".length()));
+        JSONObject jwe = decryptionDefinition.getJSONObject("properties").getJSONObject("jwe");
+        JSONObject jweDefinition = schema.getJSONObject("definitions")
+                .getJSONObject(jwe.getString("$ref").substring("#/definitions/".length()));
+
+        assertThat(
+                jweDefinition
+                        .getJSONObject("properties")
+                        .getJSONObject("keyFile")
+                        .getString("type"),
+                is("string"));
+        assertThat(validateSchema(convertYamlFileToJson(this, "validDecryptionSchemaConfig.yml")), empty());
     }
 
     @Test
