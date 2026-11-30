@@ -47,17 +47,17 @@ public class SelfConfigurator extends BaseConfigurator<ConfigurationContext>
             Mapping config, ConfigurationContext instance, boolean dryrun, ConfigurationContext context)
             throws ConfiguratorException {
         // ConfigurationContext has to be configured _even_ for dry-run as it determine CasC behaviour
-        CNode decryption = config.remove("decryption");
+        CNode decryption = removeIgnoreCase(config, "decryption");
         super.configure(config, instance, false, context);
         if (decryption != null) {
             Mapping dm = decryption.asMapping();
-            CNode jwe = dm.remove("jwe");
+            CNode jwe = removeIgnoreCase(dm, "jwe");
             if (jwe == null) {
                 throw ConfiguratorException.from(
                         decryption, "Missing required configuration: 'decryption.jwe.keyFile'.");
             }
             Mapping jm = jwe.asMapping();
-            CNode keyFile = jm.remove("keyFile");
+            CNode keyFile = removeIgnoreCase(jm, "keyFile");
             if (keyFile == null) {
                 throw ConfiguratorException.from(jwe, "Missing required configuration: 'decryption.jwe.keyFile'.");
             }
@@ -66,7 +66,9 @@ public class SelfConfigurator extends BaseConfigurator<ConfigurationContext>
                 String resolvedKeyFile = context.getSecretSourceResolver()
                         .resolve(keyFile.asScalar().toString());
 
-                instance.getDecryption().setJwe(new ConfigurationContext.JweConfiguration(resolvedKeyFile));
+                if (context.isSecretResolutionEnabled() || !resolvedKeyFile.contains("${")) {
+                    instance.getDecryption().setJwe(new ConfigurationContext.JweConfiguration(resolvedKeyFile));
+                }
             } catch (IllegalArgumentException e) {
                 throw ConfiguratorException.from(keyFile, e.getMessage());
             }
@@ -90,5 +92,14 @@ public class SelfConfigurator extends BaseConfigurator<ConfigurationContext>
         mapping.put("restricted", instance.getRestricted().name());
         mapping.put("unknown", instance.getUnknown().name());
         return mapping;
+    }
+
+    private CNode removeIgnoreCase(Mapping mapping, String name) {
+        for (String key : mapping.keySet()) {
+            if (name.equalsIgnoreCase(key)) {
+                return mapping.remove(key);
+            }
+        }
+        return null;
     }
 }

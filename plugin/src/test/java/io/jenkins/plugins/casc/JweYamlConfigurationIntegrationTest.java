@@ -594,6 +594,179 @@ class JweYamlConfigurationIntegrationTest {
         assertThat(exception.getErrorMessage(), containsString("absolute"));
     }
 
+    @Test
+    void configureDecryptsJweWithMixedCaseConfigurationKeys(JenkinsRule j) throws Exception {
+        RsaFixture fixture = new RsaFixture(tempDir, "mixed-case.pem");
+        String secret = "mixed-case-configuration-secret";
+
+        String yaml = """
+            configuration-as-code:
+              DeCrYpTiOn:
+                JwE:
+                  KeYfIlE: "%s"
+            jenkins:
+              systemMessage: "${decrypt:jwe:%s}"
+            """.formatted(yamlPath(fixture.keyFile), fixture.encrypt(secret));
+
+        Path config = writeYaml("mixed-case-configuration.yaml", yaml);
+        get().configure(config.toUri().toString());
+
+        assertThat(j.jenkins.getSystemMessage(), equalTo(secret));
+    }
+
+    @Test
+    void configureDecryptsJweWithMixedCaseConfigurationAsCodeKey(JenkinsRule j) throws Exception {
+        RsaFixture fixture = new RsaFixture(tempDir, "mixed-case-root.pem");
+        String secret = "mixed-case-root-secret";
+
+        String yaml = """
+            Configuration-As-Code:
+              decryption:
+                jwe:
+                  keyFile: "%s"
+            jenkins:
+              systemMessage: "${decrypt:jwe:%s}"
+            """.formatted(yamlPath(fixture.keyFile), fixture.encrypt(secret));
+
+        Path config = writeYaml("mixed-case-root.yaml", yaml);
+        get().configure(config.toUri().toString());
+
+        assertThat(j.jenkins.getSystemMessage(), equalTo(secret));
+    }
+
+    @Test
+    @SuppressWarnings("unused")
+    void rejectsMissingKeyFileWithMixedCaseConfigurationKeys(JenkinsRule j) throws Exception {
+        Path config = writeYaml("mixed-case-missing-key.yaml", """
+            configuration-as-code:
+              DeCrYpTiOn:
+                JwE: {}
+            """);
+
+        ConfiguratorException exception =
+                assertThrows(ConfiguratorException.class, () -> get().checkWith(YamlSource.of(config)));
+
+        assertThat(exception.getErrorMessage(), containsString("Missing required configuration"));
+        assertThat(exception.getErrorMessage(), containsString("decryption.jwe.keyFile"));
+    }
+
+    @Test
+    @SuppressWarnings("unused")
+    void mixedCaseJweKeysStillRejectUnknownAttributes(JenkinsRule j) throws Exception {
+        RsaFixture fixture = new RsaFixture(tempDir, "mixed-case-unknown.pem");
+
+        Path config = writeYaml("mixed-case-unknown.yaml", """
+            configuration-as-code:
+              DeCrYpTiOn:
+                JwE:
+                  KeYfIlE: "%s"
+                  unknownNestedAttr: rejected
+            """.formatted(yamlPath(fixture.keyFile)));
+
+        assertThrows(UnknownAttributesException.class, () -> get().configure(
+                        config.toUri().toString()));
+    }
+
+    @Test
+    void checkEndpointAllowsUnresolvedJweKeyPathForSystemReadUser(JenkinsRule j) throws Exception {
+        boolean systemReadWasEnabled = SYSTEM_READ.getEnabled();
+        SYSTEM_READ.setEnabled(true);
+
+        try {
+            environmentVariables.set("JWE_KEY_PATH", "/some/private/key.pem");
+
+            j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+            j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                    .grant(ADMINISTER)
+                    .everywhere()
+                    .to("admin")
+                    .grant(Jenkins.READ, SYSTEM_READ)
+                    .everywhere()
+                    .to("systemReader"));
+
+            String yaml = """
+                configuration-as-code:
+                  decryption:
+                    jwe:
+                      keyFile: "${JWE_KEY_PATH}"
+                jenkins:
+                  systemMessage: "check-only"
+                """;
+
+            WebResponse response = postCheck(j, "systemReader", yaml);
+
+            assertThat(response.getStatusCode(), is(200));
+            assertThat(response.getContentAsString(), not(containsString("/some/private/key.pem")));
+        } finally {
+            SYSTEM_READ.setEnabled(systemReadWasEnabled);
+        }
+    }
+
+    @Test
+    void checkEndpointResolvesJweKeyPathForAdmin(JenkinsRule j) throws Exception {
+        boolean systemReadWasEnabled = SYSTEM_READ.getEnabled();
+        SYSTEM_READ.setEnabled(true);
+
+        try {
+            RsaFixture fixture = new RsaFixture(tempDir, "admin-check-key.pem");
+            environmentVariables.set("JWE_KEY_PATH", yamlPath(fixture.keyFile));
+
+            j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+            j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                    .grant(ADMINISTER)
+                    .everywhere()
+                    .to("admin"));
+
+            String yaml = """
+                configuration-as-code:
+                  decryption:
+                    jwe:
+                      keyFile: "${JWE_KEY_PATH}"
+                jenkins:
+                  systemMessage: "admin-check"
+                """;
+
+            WebResponse response = postCheck(j, "admin", yaml);
+
+            assertThat(response.getStatusCode(), is(200));
+            assertThat(fromObject(response.getContentAsString()).size(), is(0));
+        } finally {
+            SYSTEM_READ.setEnabled(systemReadWasEnabled);
+        }
+    }
+
+    @Test
+    void checkEndpointRejectsRelativeResolvedJweKeyPathForAdmin(JenkinsRule j) throws Exception {
+        boolean systemReadWasEnabled = SYSTEM_READ.getEnabled();
+        SYSTEM_READ.setEnabled(true);
+
+        try {
+            environmentVariables.set("JWE_KEY_PATH", "relative/private-key.pem");
+
+            j.jenkins.setSecurityRealm(j.createDummySecurityRealm());
+            j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                    .grant(ADMINISTER)
+                    .everywhere()
+                    .to("admin"));
+
+            String yaml = """
+                configuration-as-code:
+                  decryption:
+                    jwe:
+                      keyFile: "${JWE_KEY_PATH}"
+                jenkins:
+                  systemMessage: "admin-check"
+                """;
+
+            WebResponse response = postCheck(j, "admin", yaml);
+
+            assertThat(response.getStatusCode(), is(400));
+            assertThat(response.getContentAsString(), containsString("absolute"));
+        } finally {
+            SYSTEM_READ.setEnabled(systemReadWasEnabled);
+        }
+    }
+
     private void configureWithMessage(Path yamlKeyFile, String systemMessageValue) throws Exception {
         String yaml = """
                 configuration-as-code:
