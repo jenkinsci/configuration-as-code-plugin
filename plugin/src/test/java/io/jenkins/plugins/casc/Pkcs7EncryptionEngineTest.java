@@ -605,7 +605,7 @@ class Pkcs7EncryptionEngineTest {
         String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
 
         GeneralSecurityException exception =
-            assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
 
         assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
     }
