@@ -68,8 +68,8 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
     private static final Set<String> ALLOWED_KEY_ENCRYPTION_ALGORITHMS =
             Set.of("1.2.840.113549.1.1.1", "1.2.840.113549.1.1.7");
 
-    private List<PrivateKey> cachedPrivateKeys;
-    private byte[] cachedContentHash;
+    private transient List<PrivateKey> cachedPrivateKeys;
+    private transient byte[] cachedContentHash;
 
     @Override
     public String getId() {

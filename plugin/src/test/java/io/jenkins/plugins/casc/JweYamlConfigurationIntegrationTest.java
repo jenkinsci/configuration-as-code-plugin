@@ -138,29 +138,20 @@ class JweYamlConfigurationIntegrationTest {
 
     @Test
     @SuppressWarnings("unused")
-    void decryptionConfigurationRequiresJweKeyFile(JenkinsRule j) throws Exception {
-        Path config = writeYaml("missing-jwe-key-file.yaml", "configuration-as-code:\n  decryption: {}\n");
-
-        ConfiguratorException exception =
-                assertThrows(ConfiguratorException.class, () -> get().checkWith(YamlSource.of(config)));
-
-        assertThat(exception.getErrorMessage(), containsString("Missing required configuration"));
-        assertThat(exception.getErrorMessage(), containsString("decryption.jwe.keyFile"));
-    }
-
-    @Test
-    @SuppressWarnings("unused")
     void decryptionConfigurationRequiresJweAndKeyFile(JenkinsRule j) throws Exception {
-        Path missingJwe = writeYaml("missing-jwe.yaml", """
+        Path missingEngine = writeYaml("missing-jwe.yaml", """
             configuration-as-code:
               decryption: {}
             """);
 
-        ConfiguratorException missingJweException =
-                assertThrows(ConfiguratorException.class, () -> get().checkWith(YamlSource.of(missingJwe)));
+        ConfiguratorException missingEngineException =
+                assertThrows(ConfiguratorException.class, () -> get().checkWith(YamlSource.of(missingEngine)));
 
-        assertThat(missingJweException.getErrorMessage(), containsString("Missing required configuration"));
-        assertThat(missingJweException.getErrorMessage(), containsString("decryption.jwe.keyFile"));
+        assertThat(
+                missingEngineException.getErrorMessage(),
+                containsString("At least one decryption engine must be configured"));
+        assertThat(missingEngineException.getErrorMessage(), containsString("'jwe'"));
+        assertThat(missingEngineException.getErrorMessage(), containsString("'pkcs7'"));
 
         Path missingKeyFile = writeYaml("missing-key-file.yaml", """
             configuration-as-code:

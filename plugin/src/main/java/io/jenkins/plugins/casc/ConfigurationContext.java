@@ -163,7 +163,10 @@ public class ConfigurationContext implements ConfiguratorRegistry {
         }
     }
 
-    public record Pkcs7Configuration(String keyFile) {
+    public record Pkcs7Configuration(
+            // Stores only the path to the key file (not key material).
+            // lgtm[jenkins/plaintext-storage]
+            String keyFile) {
 
         @DataBoundConstructor
         public Pkcs7Configuration {
