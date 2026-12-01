@@ -278,17 +278,13 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
 
             PKCS8EncodedKeySpec keySpec = new PKCS8EncodedKeySpec(encodedKey);
 
-            PrivateKey privateKey = KeyFactory.getInstance("RSA").generatePrivate(keySpec);
-
-            if (!(privateKey instanceof RSAPrivateKey rsaKey)) {
-                throw new IllegalArgumentException("The configured private key is not an RSA private key.");
-            }
+            RSAPrivateKey rsaKey = (RSAPrivateKey) KeyFactory.getInstance("RSA").generatePrivate(keySpec);
 
             if (rsaKey.getModulus().bitLength() < 2048) {
                 throw new IllegalArgumentException("RSA private keys must be at least 2048 bits.");
             }
 
-            keys.add(privateKey);
+            keys.add(rsaKey);
 
             remaining = remaining.substring(endIndex + endMarker.length()).trim();
         }

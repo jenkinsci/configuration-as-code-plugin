@@ -27,6 +27,7 @@ import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
+import java.security.spec.ECGenParameterSpec;
 import java.util.ArrayList;
 import java.util.List;
 import javax.crypto.spec.SecretKeySpec;
@@ -568,6 +569,43 @@ class Pkcs7EncryptionEngineTest {
 
         GeneralSecurityException exception =
                 assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
+    }
+
+    @Test
+    void rejectsCmsPayloadWithOnlyUnsupportedRecipientType() throws Exception {
+        byte[] kek = new byte[16];
+        new SecureRandom().nextBytes(kek);
+
+        CMSEnvelopedDataGenerator generator = new CMSEnvelopedDataGenerator();
+
+        generator.addRecipientInfoGenerator(
+                new JceKEKRecipientInfoGenerator(new byte[] {1}, new SecretKeySpec(kek, "AES")));
+
+        CMSEnvelopedData envelopedData = generator.generate(
+                new CMSProcessableByteArray(SECRET.getBytes(UTF_8)),
+                new JceCMSContentEncryptorBuilder(AES256_CBC).build());
+
+        String encrypted = getEncoder().encodeToString(envelopedData.getEncoded());
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("No configured RSA private key"));
+    }
+
+    @Test
+    void rejectsNonRsaPrivateKey() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        KeyPair ecKeyPair = generator.generateKeyPair();
+        writePrivateKeys(keyFile, ecKeyPair.getPrivate());
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        GeneralSecurityException exception =
+            assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
 
         assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
     }
