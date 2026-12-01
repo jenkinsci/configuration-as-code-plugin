@@ -19,7 +19,7 @@ import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
-import java.security.interfaces.RSAPrivateCrtKey;
+import java.security.interfaces.RSAPrivateKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -101,7 +101,7 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
             throw new GeneralSecurityException("PKCS#7 payload is not valid Base64.");
         }
 
-        if (cmsBytes.length == 0 || cmsBytes.length > MAX_CMS_SIZE_BYTES) {
+        if (cmsBytes.length > MAX_CMS_SIZE_BYTES) {
             throw new GeneralSecurityException("PKCS#7 payload has an invalid size.");
         }
 
@@ -280,8 +280,8 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
 
             PrivateKey privateKey = KeyFactory.getInstance("RSA").generatePrivate(keySpec);
 
-            if (!(privateKey instanceof RSAPrivateCrtKey rsaKey)) {
-                throw new IllegalArgumentException("The configured private key is not an RSA CRT key.");
+            if (!(privateKey instanceof RSAPrivateKey rsaKey)) {
+                throw new IllegalArgumentException("The configured private key is not an RSA private key.");
             }
 
             if (rsaKey.getModulus().bitLength() < 2048) {

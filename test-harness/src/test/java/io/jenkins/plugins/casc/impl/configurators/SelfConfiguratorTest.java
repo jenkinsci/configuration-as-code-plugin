@@ -18,6 +18,7 @@ import io.jenkins.plugins.casc.misc.junit.jupiter.WithJenkinsConfiguredWithCode;
 import io.jenkins.plugins.casc.model.CNode;
 import io.jenkins.plugins.casc.model.Mapping;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
@@ -77,9 +78,10 @@ class SelfConfiguratorTest {
     void configure_pkcs7_decryption(JenkinsConfiguredWithCodeRule j) {
         ConfigurationContext context = new ConfigurationContext(ConfiguratorRegistry.get());
         SelfConfigurator configurator = new SelfConfigurator();
+        String keyFile = new File("private-key.pem").getAbsolutePath();
 
         Mapping pkcs7 = new Mapping();
-        pkcs7.put("keyFile", "/path/to/private-key.pem");
+        pkcs7.put("keyFile", keyFile);
 
         Mapping decryption = new Mapping();
         decryption.put("pkcs7", pkcs7);
@@ -91,7 +93,7 @@ class SelfConfiguratorTest {
 
         assertThat(context.getDecryption(), is(notNullValue()));
         assertThat(context.getDecryption().getPkcs7(), is(notNullValue()));
-        assertThat(context.getDecryption().getPkcs7().getKeyFile(), is("/path/to/private-key.pem"));
+        assertThat(context.getDecryption().getPkcs7().getKeyFile(), is(keyFile));
     }
 
     @Test
@@ -119,9 +121,10 @@ class SelfConfiguratorTest {
     void configure_pkcs7_decryption_rejects_unknown_attribute(JenkinsConfiguredWithCodeRule j) {
         ConfigurationContext context = new ConfigurationContext(ConfiguratorRegistry.get());
         SelfConfigurator configurator = new SelfConfigurator();
+        String keyFile = new File("private-key.pem").getAbsolutePath();
 
         Mapping pkcs7 = new Mapping();
-        pkcs7.put("keyFile", "/path/to/private-key.pem");
+        pkcs7.put("keyFile", keyFile);
         pkcs7.put("unexpected", "value");
 
         Mapping decryption = new Mapping();
@@ -142,9 +145,10 @@ class SelfConfiguratorTest {
     void configure_pkcs7_decryption_warns_on_unknown_attribute(JenkinsConfiguredWithCodeRule j) {
         ConfigurationContext context = new ConfigurationContext(ConfiguratorRegistry.get());
         SelfConfigurator configurator = new SelfConfigurator();
+        String keyFile = new File("private-key.pem").getAbsolutePath();
 
         Mapping pkcs7 = new Mapping();
-        pkcs7.put("keyFile", "/path/to/private-key.pem");
+        pkcs7.put("keyFile", keyFile);
         pkcs7.put("unexpected", "value");
 
         Mapping decryption = new Mapping();
@@ -158,6 +162,6 @@ class SelfConfiguratorTest {
 
         assertThat(context.getDecryption(), is(notNullValue()));
         assertThat(context.getDecryption().getPkcs7(), is(notNullValue()));
-        assertThat(context.getDecryption().getPkcs7().getKeyFile(), is("/path/to/private-key.pem"));
+        assertThat(context.getDecryption().getPkcs7().getKeyFile(), is(keyFile));
     }
 }

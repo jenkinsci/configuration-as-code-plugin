@@ -1,15 +1,23 @@
 package io.jenkins.plugins.casc;
 
+import static io.jenkins.plugins.casc.impl.Pkcs7EncryptionEngine.KEY_ENV;
 import static io.jenkins.plugins.casc.impl.Pkcs7EncryptionEngine.KEY_PROP;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.nio.file.Files.readString;
 import static java.nio.file.Files.writeString;
 import static java.util.Base64.getEncoder;
 import static java.util.Base64.getMimeEncoder;
+import static org.bouncycastle.cms.CMSAlgorithm.AES256_CBC;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.jenkins.plugins.casc.ConfigurationContext.DecryptionConfiguration;
+import io.jenkins.plugins.casc.ConfigurationContext.Pkcs7Configuration;
 import io.jenkins.plugins.casc.impl.Pkcs7EncryptionEngine;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -18,21 +26,39 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
+import javax.crypto.spec.SecretKeySpec;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.DERNull;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.cms.CMSAlgorithm;
 import org.bouncycastle.cms.CMSEnvelopedData;
 import org.bouncycastle.cms.CMSEnvelopedDataGenerator;
 import org.bouncycastle.cms.CMSProcessableByteArray;
+import org.bouncycastle.cms.KeyTransRecipientInfoGenerator;
 import org.bouncycastle.cms.jcajce.JceCMSContentEncryptorBuilder;
+import org.bouncycastle.cms.jcajce.JceKEKRecipientInfoGenerator;
 import org.bouncycastle.cms.jcajce.JceKeyTransRecipientInfoGenerator;
+import org.bouncycastle.operator.AsymmetricKeyWrapper;
+import org.bouncycastle.operator.GenericKey;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import uk.org.webcompere.systemstubs.environment.EnvironmentVariables;
+import uk.org.webcompere.systemstubs.jupiter.SystemStub;
+import uk.org.webcompere.systemstubs.jupiter.SystemStubsExtension;
 
+@ExtendWith(SystemStubsExtension.class)
 class Pkcs7EncryptionEngineTest {
 
     private static final String SECRET = "pkcs7-test-secret";
+
+    @SystemStub
+    private EnvironmentVariables environmentVariables = new EnvironmentVariables();
 
     @TempDir
     Path tempDir;
@@ -71,7 +97,7 @@ class Pkcs7EncryptionEngineTest {
 
     @Test
     void decryptsValidAes256CmsPayload() throws Exception {
-        String encrypted = encryptCms(SECRET.getBytes(UTF_8), CMSAlgorithm.AES256_CBC, keyPair.getPublic());
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
 
         String decrypted = engine.decrypt(encrypted, null);
 
@@ -91,8 +117,8 @@ class Pkcs7EncryptionEngineTest {
     void decryptsWhenMatchingRecipientIsNotFirst() throws Exception {
         KeyPair anotherKeyPair = generateKeyPair();
 
-        String encrypted = encryptCms(
-                SECRET.getBytes(UTF_8), CMSAlgorithm.AES256_CBC, anotherKeyPair.getPublic(), keyPair.getPublic());
+        String encrypted =
+                encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, anotherKeyPair.getPublic(), keyPair.getPublic());
 
         String decrypted = engine.decrypt(encrypted, null);
 
@@ -105,7 +131,7 @@ class Pkcs7EncryptionEngineTest {
 
         writePrivateKeys(keyFile, anotherKeyPair.getPrivate(), keyPair.getPrivate());
 
-        String encrypted = encryptCms(SECRET.getBytes(UTF_8), CMSAlgorithm.AES256_CBC, keyPair.getPublic());
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
 
         String decrypted = engine.decrypt(encrypted, null);
 
@@ -179,7 +205,7 @@ class Pkcs7EncryptionEngineTest {
     void failsWhenNoConfiguredPrivateKeyMatchesRecipient() throws Exception {
         KeyPair anotherKeyPair = generateKeyPair();
 
-        String encrypted = encryptCms(SECRET.getBytes(UTF_8), CMSAlgorithm.AES256_CBC, keyPair.getPublic());
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
 
         writePrivateKeys(keyFile, anotherKeyPair.getPrivate());
 
@@ -193,7 +219,7 @@ class Pkcs7EncryptionEngineTest {
     void rejectsInvalidUtf8Plaintext() throws Exception {
         byte[] invalidUtf8 = new byte[] {(byte) 0xC3, (byte) 0x28};
 
-        String encrypted = encryptCms(invalidUtf8, CMSAlgorithm.AES256_CBC, keyPair.getPublic());
+        String encrypted = encryptCms(invalidUtf8, AES256_CBC, keyPair.getPublic());
 
         GeneralSecurityException exception =
                 assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
@@ -203,7 +229,7 @@ class Pkcs7EncryptionEngineTest {
 
     @Test
     void reloadsPrivateKeysWhenKeyFileChanges() throws Exception {
-        String encrypted = encryptCms(SECRET.getBytes(UTF_8), CMSAlgorithm.AES256_CBC, keyPair.getPublic());
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
 
         assertThat(engine.decrypt(encrypted, null), equalTo(SECRET));
 
@@ -222,8 +248,7 @@ class Pkcs7EncryptionEngineTest {
 
         GeneralSecurityException exception = assertThrows(
                 GeneralSecurityException.class,
-                () -> engine.decrypt(
-                        encryptCms(SECRET.getBytes(UTF_8), CMSAlgorithm.AES256_CBC, keyPair.getPublic()), null));
+                () -> engine.decrypt(encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic()), null));
 
         assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
     }
@@ -234,7 +259,7 @@ class Pkcs7EncryptionEngineTest {
                 KEY_PROP,
                 tempDir.resolve("missing-private-key.pem").toAbsolutePath().toString());
 
-        String encrypted = encryptCms(SECRET.getBytes(UTF_8), CMSAlgorithm.AES256_CBC, keyPair.getPublic());
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
 
         IllegalStateException exception =
                 assertThrows(IllegalStateException.class, () -> engine.decrypt(encrypted, null));
@@ -242,9 +267,318 @@ class Pkcs7EncryptionEngineTest {
         assertThat(exception.getMessage(), containsString("does not exist"));
     }
 
+    @Test
+    void getsAndSetsPkcs7Configuration() {
+        ConfigurationContext context = new ConfigurationContext(null);
+        DecryptionConfiguration decryption = context.getDecryption();
+
+        assertNull(decryption.getPkcs7());
+
+        String absoluteKeyFile =
+                tempDir.resolve("private-key.pem").toAbsolutePath().toString();
+        Pkcs7Configuration pkcs7 = new Pkcs7Configuration(absoluteKeyFile);
+
+        decryption.setPkcs7(pkcs7);
+
+        assertSame(pkcs7, decryption.getPkcs7());
+    }
+
+    @Test
+    void createsPkcs7ConfigurationWithAbsoluteKeyFile() {
+        String absoluteKeyFile =
+                tempDir.resolve("private-key.pem").toAbsolutePath().toString();
+
+        Pkcs7Configuration configuration = new Pkcs7Configuration("  " + absoluteKeyFile + "  ");
+
+        assertEquals(absoluteKeyFile, configuration.getKeyFile());
+        assertEquals(absoluteKeyFile, configuration.keyFile());
+    }
+
+    @Test
+    void rejectsNullPkcs7KeyFile() {
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> new ConfigurationContext.Pkcs7Configuration(null));
+
+        assertThat(exception.getMessage(), containsString("non-empty file path"));
+    }
+
+    @Test
+    void rejectsBlankPkcs7KeyFile() {
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> new ConfigurationContext.Pkcs7Configuration("   "));
+
+        assertThat(exception.getMessage(), containsString("non-empty file path"));
+    }
+
+    @Test
+    void rejectsRelativePkcs7KeyFile() {
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class, () -> new ConfigurationContext.Pkcs7Configuration("private-key.pem"));
+
+        assertThat(exception.getMessage(), containsString("absolute path"));
+    }
+
+    @Test
+    void rejectsDecodedCmsPayloadExceedingMaximumSize() {
+        byte[] oversizedCms = new byte[10 * 1024 * 1024 + 1];
+        String encrypted = getEncoder().encodeToString(oversizedCms);
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("invalid size"));
+    }
+
+    @Test
+    void skipsUnsupportedRecipientTypeAndDecryptsUsingRsaRecipient() throws Exception {
+        byte[] kek = new byte[16];
+        new SecureRandom().nextBytes(kek);
+
+        CMSEnvelopedDataGenerator generator = new CMSEnvelopedDataGenerator();
+
+        generator.addRecipientInfoGenerator(
+                new JceKEKRecipientInfoGenerator(new byte[] {1}, new SecretKeySpec(kek, "AES")));
+
+        generator.addRecipientInfoGenerator(new JceKeyTransRecipientInfoGenerator(new byte[] {2}, keyPair.getPublic()));
+
+        CMSEnvelopedData envelopedData = generator.generate(
+                new CMSProcessableByteArray(SECRET.getBytes(UTF_8)),
+                new JceCMSContentEncryptorBuilder(AES256_CBC).build());
+
+        String encrypted = getEncoder().encodeToString(envelopedData.getEncoded());
+
+        String decrypted = engine.decrypt(encrypted, null);
+
+        assertThat(decrypted, equalTo(SECRET));
+    }
+
+    @Test
+    void skipsUnsupportedKeyEncryptionAlgorithmAndDecryptsUsingRsaRecipient() throws Exception {
+        String encrypted = encryptCmsWithUnsupportedKeyEncryptionAlgorithm(
+                SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        String decrypted = engine.decrypt(encrypted, null);
+
+        assertThat(decrypted, equalTo(SECRET));
+    }
+
+    @Test
+    void failsWhenAllRecipientsUseUnsupportedKeyEncryptionAlgorithms() throws Exception {
+        String encrypted = encryptCmsWithUnsupportedKeyEncryptionAlgorithm(SECRET.getBytes(UTF_8), AES256_CBC);
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("No configured RSA private key"));
+    }
+
+    private static String encryptCmsWithUnsupportedKeyEncryptionAlgorithm(
+            byte[] plaintext, ASN1ObjectIdentifier encryptionAlgorithm, PublicKey... validRecipientPublicKeys)
+            throws Exception {
+
+        CMSEnvelopedDataGenerator generator = new CMSEnvelopedDataGenerator();
+
+        AlgorithmIdentifier unsupportedAlgorithm =
+                new AlgorithmIdentifier(new ASN1ObjectIdentifier("1.2.3.4.5"), DERNull.INSTANCE);
+
+        generator.addRecipientInfoGenerator(
+                new KeyTransRecipientInfoGenerator(new byte[] {1}, new AsymmetricKeyWrapper(unsupportedAlgorithm) {
+                    @Override
+                    public byte[] generateWrappedKey(GenericKey encryptionKey) {
+                        return new byte[] {1, 2, 3, 4};
+                    }
+                }) {});
+
+        int recipientIndex = 2;
+        for (PublicKey recipientPublicKey : validRecipientPublicKeys) {
+            generator.addRecipientInfoGenerator(
+                    new JceKeyTransRecipientInfoGenerator(new byte[] {(byte) recipientIndex++}, recipientPublicKey));
+        }
+
+        CMSEnvelopedData envelopedData = generator.generate(
+                new CMSProcessableByteArray(plaintext), new JceCMSContentEncryptorBuilder(encryptionAlgorithm).build());
+
+        return getEncoder().encodeToString(envelopedData.getEncoded());
+    }
+
+    @Test
+    void rejectsPrivateKeyFileExceedingMaximumSize() throws Exception {
+        byte[] oversizedKeyFile = new byte[65537];
+        writeString(keyFile, new String(oversizedKeyFile, UTF_8));
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("private key file exceeds the maximum allowed size"));
+    }
+
+    @Test
+    void reusesCachedPrivateKeysWhenKeyFileIsUnchanged() throws Exception {
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        String firstDecryption = engine.decrypt(encrypted, null);
+        String secondDecryption = engine.decrypt(encrypted, null);
+
+        assertThat(firstDecryption, equalTo(SECRET));
+        assertThat(secondDecryption, equalTo(SECRET));
+    }
+
+    @Test
+    void decryptsWhenPrivateKeyFileContainsUtf8Bom() throws Exception {
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        String keyPem = readString(keyFile, UTF_8);
+        writeString(keyFile, "\uFEFF" + keyPem, UTF_8);
+
+        String decrypted = engine.decrypt(encrypted, null);
+
+        assertThat(decrypted, equalTo(SECRET));
+    }
+
+    @Test
+    void usesEnvironmentVariableWhenSystemPropertyIsNotSet() throws Exception {
+        System.clearProperty(KEY_PROP);
+        environmentVariables.set(KEY_ENV, keyFile.toAbsolutePath().toString());
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        String decrypted = engine.decrypt(encrypted, null);
+
+        assertThat(decrypted, equalTo(SECRET));
+    }
+
+    @Test
+    void usesEnvironmentVariableWhenSystemPropertyIsBlank() throws Exception {
+        System.setProperty(KEY_PROP, " ");
+        environmentVariables.set(KEY_ENV, keyFile.toAbsolutePath().toString());
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        String decrypted = engine.decrypt(encrypted, null);
+
+        assertThat(decrypted, equalTo(SECRET));
+    }
+
+    @Test
+    void rejectsPaddingOnlyBase64Payload() {
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt("====", null));
+
+        assertThat(exception.getMessage(), containsString("Base64"));
+    }
+
+    @Test
+    void usesYamlConfigurationWhenSystemPropertyAndEnvironmentVariableAreNotSet() throws Exception {
+        System.clearProperty(KEY_PROP);
+        environmentVariables.set(KEY_ENV, " ");
+
+        ConfigurationContext context = new ConfigurationContext(null);
+        DecryptionConfiguration decryption = context.getDecryption();
+
+        decryption.setPkcs7(new Pkcs7Configuration(keyFile.toAbsolutePath().toString()));
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        String decrypted = engine.decrypt(encrypted, context);
+
+        assertThat(decrypted, equalTo(SECRET));
+    }
+
+    @Test
+    void rejectsMissingPrivateKeyConfiguration() throws Exception {
+        System.clearProperty(KEY_PROP);
+        environmentVariables.set(KEY_ENV, " ");
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        IllegalStateException exception =
+                assertThrows(IllegalStateException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("not configured"));
+        assertThat(exception.getMessage(), containsString(KEY_PROP));
+        assertThat(exception.getMessage(), containsString(KEY_ENV));
+    }
+
+    @Test
+    void warnsWhenSystemPropertyOverridesYamlConfiguration() throws Exception {
+        String yamlKeyPath =
+                tempDir.resolve("yaml-private-key.pem").toAbsolutePath().toString();
+
+        ConfigurationContext context = new ConfigurationContext(null);
+        context.getDecryption().setPkcs7(new Pkcs7Configuration(yamlKeyPath));
+
+        List<String> warnings = new ArrayList<>();
+        context.addListener((node, message) -> warnings.add(message));
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        String decrypted = engine.decrypt(encrypted, context);
+
+        assertThat(decrypted, equalTo(SECRET));
+        assertEquals(1, warnings.size());
+        assertThat(warnings.get(0), containsString(KEY_PROP));
+        assertThat(warnings.get(0), containsString("overrides YAML"));
+    }
+
+    @Test
+    void rejectsRelativePrivateKeyFilePath() throws Exception {
+        System.setProperty(KEY_PROP, "private-key.pem");
+        environmentVariables.set(KEY_ENV, " ");
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        IllegalStateException exception =
+                assertThrows(IllegalStateException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("must be absolute"));
+    }
+
+    @Test
+    void rejectsIncompletePkcs8PemBlock() throws Exception {
+        writeString(keyFile, "-----BEGIN PRIVATE KEY-----\n");
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
+    }
+
+    @Test
+    void rejectsRsaPrivateKeySmallerThan2048Bits() throws Exception {
+        KeyPair weakKeyPair = generateKeyPair(1024);
+        writePrivateKeys(keyFile, weakKeyPair.getPrivate());
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
+    }
+
+    @Test
+    void rejectsEmptyPrivateKeyFile() throws Exception {
+        writeString(keyFile, "");
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
+    }
+
     private static KeyPair generateKeyPair() throws GeneralSecurityException {
+        return generateKeyPair(2048);
+    }
+
+    private static KeyPair generateKeyPair(int keySize) throws GeneralSecurityException {
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
+        generator.initialize(keySize);
         return generator.generateKeyPair();
     }
 
