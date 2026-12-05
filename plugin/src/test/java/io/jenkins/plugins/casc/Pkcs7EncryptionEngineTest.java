@@ -4,9 +4,12 @@ import static io.jenkins.plugins.casc.impl.Pkcs7EncryptionEngine.KEY_ENV;
 import static io.jenkins.plugins.casc.impl.Pkcs7EncryptionEngine.KEY_PROP;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.Files.readString;
+import static java.nio.file.Files.write;
 import static java.nio.file.Files.writeString;
+import static java.util.Base64.getDecoder;
 import static java.util.Base64.getEncoder;
 import static java.util.Base64.getMimeEncoder;
+import static org.bouncycastle.cms.CMSAlgorithm.AES192_CBC;
 import static org.bouncycastle.cms.CMSAlgorithm.AES256_CBC;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -30,9 +33,14 @@ import java.security.SecureRandom;
 import java.security.spec.ECGenParameterSpec;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import javax.crypto.spec.SecretKeySpec;
 import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.ASN1Primitive;
 import org.bouncycastle.asn1.DERNull;
+import org.bouncycastle.asn1.cms.ContentInfo;
+import org.bouncycastle.asn1.cms.EncryptedContentInfo;
+import org.bouncycastle.asn1.cms.EnvelopedData;
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
 import org.bouncycastle.cms.CMSAlgorithm;
 import org.bouncycastle.cms.CMSEnvelopedData;
@@ -115,6 +123,26 @@ class Pkcs7EncryptionEngineTest {
     }
 
     @Test
+    void decryptsOpenSslAes128CbcWithRsaPkcs1V15() throws Exception {
+        assertThat(decryptOpenSslFixture("aes128-rsa-v15.der"), equalTo(openSslFixturePlaintext()));
+    }
+
+    @Test
+    void decryptsOpenSslAes256CbcWithRsaPkcs1V15() throws Exception {
+        assertThat(decryptOpenSslFixture("aes256-rsa-v15.der"), equalTo(openSslFixturePlaintext()));
+    }
+
+    @Test
+    void decryptsOpenSslAes128CbcWithRsaOaepSha256() throws Exception {
+        assertThat(decryptOpenSslFixture("aes128-rsa-oaep-sha256.der"), equalTo(openSslFixturePlaintext()));
+    }
+
+    @Test
+    void decryptsOpenSslAes256CbcWithRsaOaepSha256() throws Exception {
+        assertThat(decryptOpenSslFixture("aes256-rsa-oaep-sha256.der"), equalTo(openSslFixturePlaintext()));
+    }
+
+    @Test
     void decryptsWhenMatchingRecipientIsNotFirst() throws Exception {
         KeyPair anotherKeyPair = generateKeyPair();
 
@@ -194,7 +222,7 @@ class Pkcs7EncryptionEngineTest {
 
     @Test
     void rejectsUnsupportedContentEncryptionAlgorithm() throws Exception {
-        String encrypted = encryptCms(SECRET.getBytes(UTF_8), CMSAlgorithm.AES192_CBC, keyPair.getPublic());
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES192_CBC, keyPair.getPublic());
 
         GeneralSecurityException exception =
                 assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
@@ -608,6 +636,76 @@ class Pkcs7EncryptionEngineTest {
                 assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
 
         assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
+    }
+
+    @Test
+    void rejectsAes192ContentKeyDeclaredAsAes256() throws Exception {
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES192_CBC, keyPair.getPublic());
+
+        String relabeled = relabelContentEncryptionAlgorithm(encrypted, AES256_CBC);
+
+        assertThrows(GeneralSecurityException.class, () -> engine.decrypt(relabeled, null));
+    }
+
+    @Test
+    void rejectsAes256ContentKeyDeclaredAsAes128() throws Exception {
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        String relabeled = relabelContentEncryptionAlgorithm(encrypted, CMSAlgorithm.AES128_CBC);
+
+        assertThrows(GeneralSecurityException.class, () -> engine.decrypt(relabeled, null));
+    }
+
+    private static String relabelContentEncryptionAlgorithm(String encrypted, ASN1ObjectIdentifier targetAlgorithm)
+            throws Exception {
+
+        byte[] cmsBytes = getDecoder().decode(encrypted);
+        ContentInfo contentInfo = ContentInfo.getInstance(ASN1Primitive.fromByteArray(cmsBytes));
+        EnvelopedData envelopedData = EnvelopedData.getInstance(contentInfo.getContent());
+
+        EncryptedContentInfo replacementContentInfo =
+                relabelEncryptedContentInfo(envelopedData.getEncryptedContentInfo(), targetAlgorithm);
+
+        EnvelopedData replacementEnvelopedData = new EnvelopedData(
+                envelopedData.getOriginatorInfo(),
+                envelopedData.getRecipientInfos(),
+                replacementContentInfo,
+                envelopedData.getUnprotectedAttrs());
+
+        ContentInfo replacementContent = new ContentInfo(contentInfo.getContentType(), replacementEnvelopedData);
+        return getEncoder().encodeToString(replacementContent.getEncoded("DER"));
+    }
+
+    private static EncryptedContentInfo relabelEncryptedContentInfo(
+            EncryptedContentInfo encryptedContentInfo, ASN1ObjectIdentifier targetAlgorithm) {
+
+        AlgorithmIdentifier replacementAlgorithm = new AlgorithmIdentifier(
+                targetAlgorithm,
+                encryptedContentInfo.getContentEncryptionAlgorithm().getParameters());
+
+        return new EncryptedContentInfo(
+                encryptedContentInfo.getContentType(),
+                replacementAlgorithm,
+                encryptedContentInfo.getEncryptedContent());
+    }
+
+    private String decryptOpenSslFixture(String fixtureName) throws Exception {
+        Path openSslKeyFile = tempDir.resolve("openssl-rsa-key-pkcs8.pem");
+        write(openSslKeyFile, openSslFixtureBytes("openssl-rsa-key-pkcs8.pem"));
+        System.setProperty(KEY_PROP, openSslKeyFile.toAbsolutePath().toString());
+
+        String encrypted = getEncoder().encodeToString(openSslFixtureBytes(fixtureName));
+        return engine.decrypt(encrypted, null);
+    }
+
+    private static String openSslFixturePlaintext() throws IOException {
+        return new String(openSslFixtureBytes("plaintext.txt"), UTF_8);
+    }
+
+    private static byte[] openSslFixtureBytes(String resourceName) throws IOException {
+        try (var stream = Pkcs7EncryptionEngineTest.class.getResourceAsStream("/pkcs7-openssl/" + resourceName)) {
+            return Objects.requireNonNull(stream, resourceName).readAllBytes();
+        }
     }
 
     private static KeyPair generateKeyPair() throws GeneralSecurityException {

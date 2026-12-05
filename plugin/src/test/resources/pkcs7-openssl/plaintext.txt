@@ -1,0 +1,1 @@
+openssl-cms-fixture-plaintext-v1

@@ -132,7 +132,8 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
 
             for (PrivateKey privateKey : privateKeys) {
                 try {
-                    byte[] plaintext = recipient.getContent(new JceKeyTransEnvelopedRecipient(privateKey));
+                    byte[] plaintext = recipient.getContent(
+                            new JceKeyTransEnvelopedRecipient(privateKey).setKeySizeValidation(true));
 
                     return decodeUtf8(plaintext);
 
