@@ -141,6 +141,7 @@ public class ConfigurationContext implements ConfiguratorRegistry {
 
     public static class DecryptionConfiguration {
         private JweConfiguration jwe;
+        private Pkcs7Configuration pkcs7;
 
         @DataBoundConstructor
         public DecryptionConfiguration() {}
@@ -151,6 +152,39 @@ public class ConfigurationContext implements ConfiguratorRegistry {
 
         public void setJwe(JweConfiguration jwe) {
             this.jwe = jwe;
+        }
+
+        public Pkcs7Configuration getPkcs7() {
+            return pkcs7;
+        }
+
+        public void setPkcs7(Pkcs7Configuration pkcs7) {
+            this.pkcs7 = pkcs7;
+        }
+    }
+
+    public record Pkcs7Configuration(
+            // Stores only the path to the key file (not key material).
+            // lgtm[jenkins/plaintext-storage]
+            String keyFile) {
+
+        @DataBoundConstructor
+        public Pkcs7Configuration {
+            if (keyFile == null || keyFile.isBlank()) {
+                throw new IllegalArgumentException(
+                        "'configuration-as-code.decryption.pkcs7.keyFile' " + "must be a non-empty file path.");
+            }
+
+            keyFile = keyFile.trim();
+
+            if (!new java.io.File(keyFile).isAbsolute()) {
+                throw new IllegalArgumentException(
+                        "'configuration-as-code.decryption.pkcs7.keyFile' " + "must be an absolute path.");
+            }
+        }
+
+        public String getKeyFile() {
+            return keyFile;
         }
     }
 
