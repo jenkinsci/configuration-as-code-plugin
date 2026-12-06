@@ -4,6 +4,7 @@ import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Util;
 import io.jenkins.plugins.casc.model.CNode;
+import java.io.File;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.List;
@@ -177,7 +178,7 @@ public class ConfigurationContext implements ConfiguratorRegistry {
 
             keyFile = keyFile.trim();
 
-            if (!new java.io.File(keyFile).isAbsolute()) {
+            if (!new File(keyFile).isAbsolute()) {
                 throw new IllegalArgumentException(
                         "'configuration-as-code.decryption.pkcs7.keyFile' " + "must be an absolute path.");
             }
