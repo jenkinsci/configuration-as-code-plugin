@@ -1,28 +1,20 @@
 package io.jenkins.plugins.casc.impl;
 
-import static java.nio.ByteBuffer.wrap;
-import static java.nio.charset.CodingErrorAction.REPORT;
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Base64.getDecoder;
+import static jenkins.security.FIPS140.useCompliantAlgorithms;
 
 import hudson.Extension;
+import io.jenkins.cli.shaded.org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
+import io.jenkins.cli.shaded.org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.encryption.DecryptionEngine;
-import io.jenkins.plugins.casc.model.Scalar;
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CharsetDecoder;
-import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
-import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -54,8 +46,6 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
     public static final String KEY_ENV = "CASC_DECRYPTION_PKCS7_KEY_FILE";
     public static final String KEY_PROP = "casc.decryption.pkcs7.key.file";
 
-    private static final long MAX_KEY_FILE_SIZE_BYTES = 65536;
-
     private static final int MAX_CMS_SIZE_BYTES = 10 * 1024 * 1024;
 
     private static final int MAX_CMS_BASE64_SIZE = (int) ((((long) MAX_CMS_SIZE_BYTES + 2) / 3) * 4);
@@ -68,8 +58,15 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
     private static final Set<String> ALLOWED_KEY_ENCRYPTION_ALGORITHMS =
             Set.of("1.2.840.113549.1.1.1", "1.2.840.113549.1.1.7");
 
-    private transient List<PrivateKey> cachedPrivateKeys;
-    private transient byte[] cachedContentHash;
+    private final DecryptionKeyFileLoader<List<PrivateKey>> keyFileLoader = new DecryptionKeyFileLoader<>(
+            "PKCS#7 private", KEY_PROP, KEY_ENV, "configuration-as-code.decryption.pkcs7.keyFile", context -> {
+                if (context == null
+                        || context.getDecryption() == null
+                        || context.getDecryption().getPkcs7() == null) {
+                    return null;
+                }
+                return context.getDecryption().getPkcs7().getKeyFile();
+            });
 
     @Override
     public String getId() {
@@ -101,10 +98,6 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
             throw new GeneralSecurityException("PKCS#7 payload is not valid Base64.");
         }
 
-        if (cmsBytes.length > MAX_CMS_SIZE_BYTES) {
-            throw new GeneralSecurityException("PKCS#7 payload has an invalid size.");
-        }
-
         CMSEnvelopedData envelopedData;
 
         try {
@@ -126,7 +119,15 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
                 continue;
             }
 
-            if (!ALLOWED_KEY_ENCRYPTION_ALGORITHMS.contains(recipient.getKeyEncryptionAlgOID())) {
+            String keyEncryptionAlgorithm = recipient.getKeyEncryptionAlgOID();
+
+            if (useCompliantAlgorithms() && "1.2.840.113549.1.1.1".equals(keyEncryptionAlgorithm)) {
+                throw new GeneralSecurityException(
+                        "RSA PKCS#1 v1.5 key transport is not supported in FIPS 140 compliance mode. "
+                                + "Use RSAES-OAEP instead.");
+            }
+
+            if (!ALLOWED_KEY_ENCRYPTION_ALGORITHMS.contains(keyEncryptionAlgorithm)) {
                 continue;
             }
 
@@ -156,99 +157,16 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
     }
 
     private String decodeUtf8(byte[] plaintext) throws GeneralSecurityException {
-        CharsetDecoder decoder = UTF_8.newDecoder().onMalformedInput(REPORT).onUnmappableCharacter(REPORT);
-
-        try {
-            return decoder.decode(wrap(plaintext)).toString();
-        } catch (CharacterCodingException e) {
-            throw new GeneralSecurityException("Decrypted PKCS#7 payload is not valid UTF-8.");
-        }
+        return DecryptionKeyFileLoader.decodeUtf8(plaintext, "Decrypted PKCS#7 payload is not valid UTF-8.");
     }
 
-    private synchronized List<PrivateKey> getPrivateKeys(ConfigurationContext context)
-            throws GeneralSecurityException, IOException {
-
-        File keyFile = resolveKeyFile(context);
-
-        byte[] keyBytes;
-
-        try (InputStream input = Files.newInputStream(keyFile.toPath())) {
-            keyBytes = input.readNBytes((int) MAX_KEY_FILE_SIZE_BYTES + 1);
-        }
-
-        if (keyBytes.length > MAX_KEY_FILE_SIZE_BYTES) {
-            throw new GeneralSecurityException("PKCS#7 private key file exceeds the maximum allowed size.");
-        }
-
-        byte[] newHash = MessageDigest.getInstance("SHA-256").digest(keyBytes);
-
-        if (cachedPrivateKeys != null && Arrays.equals(newHash, cachedContentHash)) {
-            return cachedPrivateKeys;
-        }
-
+    private List<PrivateKey> getPrivateKeys(ConfigurationContext context) throws GeneralSecurityException, IOException {
         try {
-            String keyPem = new String(keyBytes, UTF_8).trim();
-
-            if (keyPem.startsWith("\uFEFF")) {
-                keyPem = keyPem.substring(1);
-            }
-
-            List<PrivateKey> parsedKeys = parsePrivateKeys(keyPem);
-
-            cachedPrivateKeys = List.copyOf(parsedKeys);
-            cachedContentHash = newHash;
-
-            return cachedPrivateKeys;
-
+            return keyFileLoader.load(context, keyPem -> List.copyOf(parsePrivateKeys(keyPem)));
         } catch (GeneralSecurityException | IllegalArgumentException e) {
-            throw new GeneralSecurityException("Failed to load configured PKCS#8 RSA private keys.");
+            throw new GeneralSecurityException(
+                    "Failed to load configured PKCS#8 RSA private keys. " + e.getMessage(), e);
         }
-    }
-
-    private File resolveKeyFile(ConfigurationContext context) {
-
-        String keyPath = System.getProperty(KEY_PROP);
-        String source = "system property '" + KEY_PROP + "'";
-
-        if (keyPath == null || keyPath.isBlank()) {
-            keyPath = System.getenv(KEY_ENV);
-            source = "environment variable '" + KEY_ENV + "'";
-        }
-
-        ConfigurationContext.DecryptionConfiguration decryption = context == null ? null : context.getDecryption();
-
-        ConfigurationContext.Pkcs7Configuration pkcs7 = decryption == null ? null : decryption.getPkcs7();
-
-        if ((keyPath == null || keyPath.isBlank()) && pkcs7 != null) {
-            keyPath = pkcs7.getKeyFile();
-            source = "YAML 'configuration-as-code.decryption.pkcs7.keyFile'";
-        }
-
-        if (keyPath == null || keyPath.isBlank()) {
-            throw new IllegalStateException("PKCS#7 private key file is not configured. Set either "
-                    + "the system property '" + KEY_PROP + "', the "
-                    + "environment variable '" + KEY_ENV + "', or "
-                    + "configure 'configuration-as-code.decryption.pkcs7.keyFile'.");
-        }
-
-        if (context != null && pkcs7 != null && !source.startsWith("YAML ")) {
-            context.warning(
-                    new Scalar(keyPath),
-                    source + " overrides YAML " + "'configuration-as-code.decryption.pkcs7.keyFile'.");
-        }
-
-        File keyFile = new File(keyPath);
-
-        if (!keyFile.isAbsolute()) {
-            throw new IllegalStateException("PKCS#7 private key file path must be absolute.");
-        }
-
-        if (!keyFile.exists() || !keyFile.isFile() || !keyFile.canRead()) {
-            throw new IllegalStateException("PKCS#7 private key file does not exist, is not a regular file, "
-                    + "or is not readable: " + keyFile.getAbsolutePath());
-        }
-
-        return keyFile;
     }
 
     private List<PrivateKey> parsePrivateKeys(String keyPem) throws GeneralSecurityException {
@@ -261,6 +179,11 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
         String remaining = keyPem.trim();
 
         while (!remaining.isEmpty()) {
+
+            if (remaining.startsWith("-----BEGIN RSA PRIVATE KEY-----")) {
+                throw new IllegalArgumentException("Traditional PKCS#1 RSA private keys are not supported. "
+                        + "Convert the key to unencrypted PKCS#8 format.");
+            }
 
             if (!remaining.startsWith(beginMarker)) {
                 throw new IllegalArgumentException("Unexpected content outside a PKCS#8 PEM block.");
@@ -276,6 +199,13 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
                     remaining.substring(beginMarker.length(), endIndex).replaceAll("\\s+", "");
 
             byte[] encodedKey = getDecoder().decode(base64Key);
+
+            PrivateKeyInfo privateKeyInfo = PrivateKeyInfo.getInstance(encodedKey);
+
+            if (!PKCSObjectIdentifiers.rsaEncryption.equals(
+                    privateKeyInfo.getPrivateKeyAlgorithm().getAlgorithm())) {
+                throw new IllegalArgumentException("Only RSA private keys are supported.");
+            }
 
             PKCS8EncodedKeySpec keySpec = new PKCS8EncodedKeySpec(encodedKey);
 

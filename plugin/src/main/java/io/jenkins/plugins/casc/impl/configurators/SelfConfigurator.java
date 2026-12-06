@@ -11,6 +11,7 @@ import io.jenkins.plugins.casc.UnknownAttributesException;
 import io.jenkins.plugins.casc.model.CNode;
 import io.jenkins.plugins.casc.model.Mapping;
 import java.util.List;
+import java.util.function.Consumer;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
@@ -101,36 +102,41 @@ public class SelfConfigurator extends BaseConfigurator<ConfigurationContext>
 
     private void configureJwe(CNode node, ConfigurationContext instance, ConfigurationContext context)
             throws ConfiguratorException {
-
-        Mapping mapping = node.asMapping();
-        CNode keyFile = removeIgnoreCase(mapping, "keyFile");
-
-        if (keyFile == null) {
-            throw ConfiguratorException.from(node, "Missing required configuration: 'decryption.jwe.keyFile'.");
-        }
-
-        try {
-            String resolved =
-                    context.getSecretSourceResolver().resolve(keyFile.asScalar().toString());
-
-            if (context.isSecretResolutionEnabled() || !resolved.contains("${")) {
-                instance.getDecryption().setJwe(new ConfigurationContext.JweConfiguration(resolved));
-            }
-        } catch (IllegalArgumentException e) {
-            throw ConfiguratorException.from(keyFile, e.getMessage());
-        }
-
-        validateRemainingAttributes(mapping, node, "jwe", context, instance);
+        configureDecryptionEngine(
+                node,
+                instance,
+                context,
+                "jwe",
+                instance.getDecryption()::setJwe,
+                ConfigurationContext.JweConfiguration::new);
     }
 
     private void configurePkcs7(CNode node, ConfigurationContext instance, ConfigurationContext context)
+            throws ConfiguratorException {
+        configureDecryptionEngine(
+                node,
+                instance,
+                context,
+                "pkcs7",
+                instance.getDecryption()::setPkcs7,
+                ConfigurationContext.Pkcs7Configuration::new);
+    }
+
+    private <T> void configureDecryptionEngine(
+            CNode node,
+            ConfigurationContext instance,
+            ConfigurationContext context,
+            String engine,
+            Consumer<T> configurationSetter,
+            java.util.function.Function<String, T> configurationFactory)
             throws ConfiguratorException {
 
         Mapping mapping = node.asMapping();
         CNode keyFile = removeIgnoreCase(mapping, "keyFile");
 
         if (keyFile == null) {
-            throw ConfiguratorException.from(node, "Missing required configuration: 'decryption.pkcs7.keyFile'.");
+            throw ConfiguratorException.from(
+                    node, "Missing required configuration: 'decryption." + engine + ".keyFile'.");
         }
 
         try {
@@ -138,13 +144,13 @@ public class SelfConfigurator extends BaseConfigurator<ConfigurationContext>
                     context.getSecretSourceResolver().resolve(keyFile.asScalar().toString());
 
             if (context.isSecretResolutionEnabled() || !resolved.contains("${")) {
-                instance.getDecryption().setPkcs7(new ConfigurationContext.Pkcs7Configuration(resolved));
+                configurationSetter.accept(configurationFactory.apply(resolved));
             }
         } catch (IllegalArgumentException e) {
             throw ConfiguratorException.from(keyFile, e.getMessage());
         }
 
-        validateRemainingAttributes(mapping, node, "pkcs7", context, instance);
+        validateRemainingAttributes(mapping, node, engine, context, instance);
     }
 
     private void validateRemainingAttributes(

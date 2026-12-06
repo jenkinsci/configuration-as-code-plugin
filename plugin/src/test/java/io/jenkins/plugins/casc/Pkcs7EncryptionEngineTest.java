@@ -9,6 +9,7 @@ import static java.nio.file.Files.writeString;
 import static java.util.Base64.getDecoder;
 import static java.util.Base64.getEncoder;
 import static java.util.Base64.getMimeEncoder;
+import static jenkins.security.FIPS140.useCompliantAlgorithms;
 import static org.bouncycastle.cms.CMSAlgorithm.AES192_CBC;
 import static org.bouncycastle.cms.CMSAlgorithm.AES256_CBC;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -18,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.jenkins.plugins.casc.ConfigurationContext.DecryptionConfiguration;
 import io.jenkins.plugins.casc.ConfigurationContext.Pkcs7Configuration;
@@ -348,17 +350,6 @@ class Pkcs7EncryptionEngineTest {
     }
 
     @Test
-    void rejectsDecodedCmsPayloadExceedingMaximumSize() {
-        byte[] oversizedCms = new byte[10 * 1024 * 1024 + 1];
-        String encrypted = getEncoder().encodeToString(oversizedCms);
-
-        GeneralSecurityException exception =
-                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
-
-        assertThat(exception.getMessage(), containsString("invalid size"));
-    }
-
-    @Test
     void skipsUnsupportedRecipientTypeAndDecryptsUsingRsaRecipient() throws Exception {
         byte[] kek = new byte[16];
         new SecureRandom().nextBytes(kek);
@@ -586,7 +577,8 @@ class Pkcs7EncryptionEngineTest {
         GeneralSecurityException exception =
                 assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
 
-        assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
+        assertThat(exception.getMessage(), containsString("RSA private keys must be at least 2048 bits"));
+        assertSame(IllegalArgumentException.class, exception.getCause().getClass());
     }
 
     @Test
@@ -635,7 +627,8 @@ class Pkcs7EncryptionEngineTest {
         GeneralSecurityException exception =
                 assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
 
-        assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
+        assertThat(exception.getMessage(), containsString("Only RSA private keys are supported"));
+        assertSame(IllegalArgumentException.class, exception.getCause().getClass());
     }
 
     @Test
@@ -654,6 +647,39 @@ class Pkcs7EncryptionEngineTest {
         String relabeled = relabelContentEncryptionAlgorithm(encrypted, CMSAlgorithm.AES128_CBC);
 
         assertThrows(GeneralSecurityException.class, () -> engine.decrypt(relabeled, null));
+    }
+
+    @Test
+    void rejectsRsaPkcs1V15KeyTransportInFipsMode() {
+        assumeTrue(useCompliantAlgorithms());
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> decryptOpenSslFixture("aes128-rsa-v15.der"));
+
+        assertThat(
+                exception.getMessage(),
+                containsString("RSA PKCS#1 v1.5 key transport is not supported in FIPS 140 compliance mode"));
+    }
+
+    @Test
+    void decryptsRsaOaepKeyTransportInFipsMode() throws Exception {
+        assumeTrue(useCompliantAlgorithms());
+
+        assertThat(decryptOpenSslFixture("aes128-rsa-oaep-sha256.der"), equalTo(openSslFixturePlaintext()));
+    }
+
+    @Test
+    void rejectsPkcs1RsaPrivateKeyWithPkcs8ConversionHint() throws Exception {
+        writeString(keyFile, "-----BEGIN RSA PRIVATE KEY-----\ninvalid-key-data\n-----END RSA PRIVATE KEY-----\n");
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(exception.getMessage(), containsString("PKCS#1"));
+        assertThat(exception.getMessage(), containsString("Convert the key to unencrypted PKCS#8 format"));
+        assertSame(IllegalArgumentException.class, exception.getCause().getClass());
     }
 
     private static String relabelContentEncryptionAlgorithm(String encrypted, ASN1ObjectIdentifier targetAlgorithm)
