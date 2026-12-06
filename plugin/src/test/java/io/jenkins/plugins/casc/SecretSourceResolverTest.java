@@ -25,8 +25,6 @@ import io.jenkins.plugins.casc.SecretSourceResolver.FileStringLookup;
 import io.jenkins.plugins.casc.SecretSourceResolver.PlaceholderAwareLookup;
 import io.jenkins.plugins.casc.SecretSourceResolver.PlaceholderDecryptLookup;
 import io.jenkins.plugins.casc.SecretSourceResolver.SystemPropertyLookup;
-import io.jenkins.plugins.casc.encryption.DecryptionEngine;
-import io.jenkins.plugins.casc.impl.JweEncryptionEngine;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -663,7 +661,6 @@ public class SecretSourceResolverTest {
             keyFile = Files.createTempFile("casc-interp-test", ".pem");
             writeRsaPrivateKey(keyFile, keyPair.getPrivate());
             System.setProperty(KEY_PROP, keyFile.toAbsolutePath().toString());
-            clearRsaEngineCache();
         }
 
         String encrypt(String plaintext) throws Exception {
@@ -689,22 +686,7 @@ public class SecretSourceResolverTest {
             } else {
                 System.setProperty(KEY_PROP, originalKeyProperty);
             }
-            clearRsaEngineCache();
             Files.deleteIfExists(keyFile);
-        }
-
-        private static void clearRsaEngineCache() {
-            for (DecryptionEngine engine : DecryptionEngine.all()) {
-                if (engine instanceof JweEncryptionEngine rsaEngine) {
-                    try {
-                        Field f = JweEncryptionEngine.class.getDeclaredField("cachedPrivateKeys");
-                        f.setAccessible(true);
-                        f.set(rsaEngine, null);
-                    } catch (ReflectiveOperationException e) {
-                        throw new RuntimeException("Could not clear JweEncryptionEngine cache", e);
-                    }
-                }
-            }
         }
     }
 
