@@ -27,6 +27,8 @@ final class DecryptionKeyFileLoader<T> {
         T parse(String keyPem) throws GeneralSecurityException;
     }
 
+    // lgtm[jenkins/plaintext-storage]
+    // Descriptive label used only in error messages
     private final String keyLabel;
     private final String propertyName;
     private final String environmentName;
