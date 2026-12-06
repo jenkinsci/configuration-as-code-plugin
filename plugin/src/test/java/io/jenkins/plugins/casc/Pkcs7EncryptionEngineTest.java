@@ -2,6 +2,7 @@ package io.jenkins.plugins.casc;
 
 import static io.jenkins.plugins.casc.impl.Pkcs7EncryptionEngine.KEY_ENV;
 import static io.jenkins.plugins.casc.impl.Pkcs7EncryptionEngine.KEY_PROP;
+import static java.lang.System.clearProperty;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.Files.readString;
 import static java.nio.file.Files.write;
@@ -95,7 +96,7 @@ class Pkcs7EncryptionEngineTest {
     @AfterEach
     void tearDown() {
         if (originalKeyProperty == null) {
-            System.clearProperty(KEY_PROP);
+            clearProperty(KEY_PROP);
         } else {
             System.setProperty(KEY_PROP, originalKeyProperty);
         }
@@ -459,7 +460,7 @@ class Pkcs7EncryptionEngineTest {
 
     @Test
     void usesEnvironmentVariableWhenSystemPropertyIsNotSet() throws Exception {
-        System.clearProperty(KEY_PROP);
+        clearProperty(KEY_PROP);
         environmentVariables.set(KEY_ENV, keyFile.toAbsolutePath().toString());
 
         String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
@@ -491,7 +492,7 @@ class Pkcs7EncryptionEngineTest {
 
     @Test
     void usesYamlConfigurationWhenSystemPropertyAndEnvironmentVariableAreNotSet() throws Exception {
-        System.clearProperty(KEY_PROP);
+        clearProperty(KEY_PROP);
         environmentVariables.set(KEY_ENV, " ");
 
         ConfigurationContext context = new ConfigurationContext(null);
@@ -508,7 +509,7 @@ class Pkcs7EncryptionEngineTest {
 
     @Test
     void rejectsMissingPrivateKeyConfiguration() throws Exception {
-        System.clearProperty(KEY_PROP);
+        clearProperty(KEY_PROP);
         environmentVariables.set(KEY_ENV, " ");
 
         String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
@@ -680,6 +681,25 @@ class Pkcs7EncryptionEngineTest {
         assertThat(exception.getMessage(), containsString("PKCS#1"));
         assertThat(exception.getMessage(), containsString("Convert the key to unencrypted PKCS#8 format"));
         assertSame(IllegalArgumentException.class, exception.getCause().getClass());
+    }
+
+    @Test
+    void decryptsWithNullConfigurationContext() throws Exception {
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        assertThat(engine.decrypt(encrypted, null), equalTo(SECRET));
+    }
+
+    @Test
+    void decryptsWhenPkcs7ConfigurationIsNotSet() throws Exception {
+        clearProperty(KEY_PROP);
+        environmentVariables.set(KEY_ENV, keyFile.toAbsolutePath().toString());
+
+        ConfigurationContext context = new ConfigurationContext(null);
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        assertThat(engine.decrypt(encrypted, context), equalTo(SECRET));
     }
 
     private static String relabelContentEncryptionAlgorithm(String encrypted, ASN1ObjectIdentifier targetAlgorithm)
