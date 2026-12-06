@@ -239,7 +239,7 @@ Secrets decrypted using `${decrypt:jwe:<JWE_COMPACT_SERIALIZATION>}` are not res
 
 **Anyone with write access to JCasC configuration must be trusted with read access to all decryptable secrets.**
 
-For comprehensive documentation on key generation, encryption procedures, configuration, deployment, and security considerations, see [Handling Secrets: External secret decryption (JWE)](./docs/features/secrets.adoc#external-secret-decryption-jwe).
+For documentation on key generation, encryption procedures, configuration, deployment, and security considerations, see [Handling Secrets: External secret decryption (JWE and PKCS#7/CMS)](./docs/features/secrets.adoc#external-secret-decryption-jwe).
 
 ## Installing plugins
 

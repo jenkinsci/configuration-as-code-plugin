@@ -66,6 +66,7 @@ public class SelfConfigurator extends BaseConfigurator<ConfigurationContext>
             }
 
             if (pkcs7 != null) {
+                // Configure the PKCS#7/CMS EnvelopedData decryption engine.
                 configurePkcs7(pkcs7, instance, context);
             }
 
