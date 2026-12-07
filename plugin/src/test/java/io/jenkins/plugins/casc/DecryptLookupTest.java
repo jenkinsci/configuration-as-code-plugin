@@ -23,9 +23,7 @@ import com.nimbusds.jose.JWEObject;
 import com.nimbusds.jose.Payload;
 import com.nimbusds.jose.crypto.RSAEncrypter;
 import io.jenkins.plugins.casc.encryption.DecryptionEngine;
-import io.jenkins.plugins.casc.impl.JweEncryptionEngine;
 import java.io.IOException;
-import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -61,9 +59,6 @@ class DecryptLookupTest {
         writePrivateKey(keyFile, keyPair.getPrivate());
 
         setProperty(KEY_PROP, keyFile.toAbsolutePath().toString());
-
-        // Clear the cached private keys so the engine re-reads the key file
-        clearRsaEngineCache();
     }
 
     @AfterEach
@@ -74,24 +69,8 @@ class DecryptLookupTest {
             setProperty(KEY_PROP, originalKeyProperty);
         }
 
-        clearRsaEngineCache();
-
         if (keyFile != null) {
             deleteIfExists(keyFile);
-        }
-    }
-
-    private static void clearRsaEngineCache() {
-        for (DecryptionEngine engine : DecryptionEngine.all()) {
-            if (engine instanceof JweEncryptionEngine rsaEngine) {
-                try {
-                    Field f = JweEncryptionEngine.class.getDeclaredField("cachedPrivateKeys");
-                    f.setAccessible(true);
-                    f.set(rsaEngine, null);
-                } catch (ReflectiveOperationException e) {
-                    throw new RuntimeException("Could not clear JweEncryptionEngine cache", e);
-                }
-            }
         }
     }
 

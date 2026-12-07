@@ -5,16 +5,20 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.jenkins.plugins.casc.ConfigurationAsCode;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.ConfiguratorException;
+import io.jenkins.plugins.casc.ConfiguratorRegistry;
+import io.jenkins.plugins.casc.UnknownAttributesException;
 import io.jenkins.plugins.casc.misc.ConfiguredWithCode;
 import io.jenkins.plugins.casc.misc.JenkinsConfiguredWithCodeRule;
 import io.jenkins.plugins.casc.misc.junit.jupiter.WithJenkinsConfiguredWithCode;
 import io.jenkins.plugins.casc.model.CNode;
 import io.jenkins.plugins.casc.model.Mapping;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
@@ -67,5 +71,97 @@ class SelfConfiguratorTest {
         assertThat(exportedYaml, containsString("deprecated: \"reject\""));
         assertThat(exportedYaml, containsString("restricted: \"reject\""));
         assertThat(exportedYaml, containsString("unknown: \"reject\""));
+    }
+
+    @Test
+    @SuppressWarnings("unused")
+    void configure_pkcs7_decryption(JenkinsConfiguredWithCodeRule j) {
+        ConfigurationContext context = new ConfigurationContext(ConfiguratorRegistry.get());
+        SelfConfigurator configurator = new SelfConfigurator();
+        String keyFile = new File("private-key.pem").getAbsolutePath();
+
+        Mapping pkcs7 = new Mapping();
+        pkcs7.put("keyFile", keyFile);
+
+        Mapping decryption = new Mapping();
+        decryption.put("pkcs7", pkcs7);
+
+        Mapping config = new Mapping();
+        config.put("decryption", decryption);
+
+        configurator.configure(config, context, false, context);
+
+        assertThat(context.getDecryption(), is(notNullValue()));
+        assertThat(context.getDecryption().getPkcs7(), is(notNullValue()));
+        assertThat(context.getDecryption().getPkcs7().getKeyFile(), is(keyFile));
+    }
+
+    @Test
+    @SuppressWarnings("unused")
+    void configure_pkcs7_decryption_requires_key_file(JenkinsConfiguredWithCodeRule j) {
+        ConfigurationContext context = new ConfigurationContext(ConfiguratorRegistry.get());
+        SelfConfigurator configurator = new SelfConfigurator();
+
+        Mapping decryption = new Mapping();
+        decryption.put("pkcs7", new Mapping());
+
+        Mapping config = new Mapping();
+        config.put("decryption", decryption);
+
+        ConfiguratorException exception = assertThrows(
+                ConfiguratorException.class, () -> configurator.configure(config, context, false, context));
+
+        assertThat(
+                exception.getErrorMessage(),
+                containsString("Missing required configuration: 'decryption.pkcs7.keyFile'"));
+    }
+
+    @Test
+    @SuppressWarnings("unused")
+    void configure_pkcs7_decryption_rejects_unknown_attribute(JenkinsConfiguredWithCodeRule j) {
+        ConfigurationContext context = new ConfigurationContext(ConfiguratorRegistry.get());
+        SelfConfigurator configurator = new SelfConfigurator();
+        String keyFile = new File("private-key.pem").getAbsolutePath();
+
+        Mapping pkcs7 = new Mapping();
+        pkcs7.put("keyFile", keyFile);
+        pkcs7.put("unexpected", "value");
+
+        Mapping decryption = new Mapping();
+        decryption.put("pkcs7", pkcs7);
+
+        Mapping config = new Mapping();
+        config.put("decryption", decryption);
+
+        UnknownAttributesException exception = assertThrows(
+                UnknownAttributesException.class, () -> configurator.configure(config, context, false, context));
+
+        assertThat(
+                exception.getMessage(), containsString("Invalid pkcs7 decryption configuration elements: unexpected"));
+    }
+
+    @Test
+    @SuppressWarnings("unused")
+    void configure_pkcs7_decryption_warns_on_unknown_attribute(JenkinsConfiguredWithCodeRule j) {
+        ConfigurationContext context = new ConfigurationContext(ConfiguratorRegistry.get());
+        SelfConfigurator configurator = new SelfConfigurator();
+        String keyFile = new File("private-key.pem").getAbsolutePath();
+
+        Mapping pkcs7 = new Mapping();
+        pkcs7.put("keyFile", keyFile);
+        pkcs7.put("unexpected", "value");
+
+        Mapping decryption = new Mapping();
+        decryption.put("pkcs7", pkcs7);
+
+        Mapping config = new Mapping();
+        config.put("unknown", "warn");
+        config.put("decryption", decryption);
+
+        configurator.configure(config, context, false, context);
+
+        assertThat(context.getDecryption(), is(notNullValue()));
+        assertThat(context.getDecryption().getPkcs7(), is(notNullValue()));
+        assertThat(context.getDecryption().getPkcs7().getKeyFile(), is(keyFile));
     }
 }
