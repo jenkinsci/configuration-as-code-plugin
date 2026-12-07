@@ -160,20 +160,16 @@ class Pkcs7EncryptionEngineFipsTest {
         CMSEnvelopedDataGenerator generator = new CMSEnvelopedDataGenerator();
         generator.addRecipientInfoGenerator(new JceKeyTransRecipientInfoGenerator(new byte[] {1}, recipientPublicKey));
         CMSEnvelopedData envelopedData = generator.generate(
-                new CMSProcessableByteArray(plaintext),
-                new JceCMSContentEncryptorBuilder(AES256_CBC).build());
+                new CMSProcessableByteArray(plaintext), new JceCMSContentEncryptorBuilder(AES256_CBC).build());
         return getEncoder().encodeToString(envelopedData.getEncoded());
     }
 
     private static String encryptOaepCms(byte[] plaintext, PublicKey recipientPublicKey) throws Exception {
         CMSEnvelopedDataGenerator generator = new CMSEnvelopedDataGenerator();
         generator.addRecipientInfoGenerator(new JceKeyTransRecipientInfoGenerator(
-                new byte[] {1},
-                new AlgorithmIdentifier(id_RSAES_OAEP, new RSAESOAEPparams()),
-                recipientPublicKey));
+                new byte[] {1}, new AlgorithmIdentifier(id_RSAES_OAEP, new RSAESOAEPparams()), recipientPublicKey));
         CMSEnvelopedData envelopedData = generator.generate(
-                new CMSProcessableByteArray(plaintext),
-                new JceCMSContentEncryptorBuilder(AES256_CBC).build());
+                new CMSProcessableByteArray(plaintext), new JceCMSContentEncryptorBuilder(AES256_CBC).build());
         return getEncoder().encodeToString(envelopedData.getEncoded());
     }
 
@@ -182,12 +178,9 @@ class Pkcs7EncryptionEngineFipsTest {
         CMSEnvelopedDataGenerator generator = new CMSEnvelopedDataGenerator();
         generator.addRecipientInfoGenerator(new JceKeyTransRecipientInfoGenerator(new byte[] {1}, pkcs1PublicKey));
         generator.addRecipientInfoGenerator(new JceKeyTransRecipientInfoGenerator(
-                new byte[] {2},
-                new AlgorithmIdentifier(id_RSAES_OAEP, new RSAESOAEPparams()),
-                oaepPublicKey));
+                new byte[] {2}, new AlgorithmIdentifier(id_RSAES_OAEP, new RSAESOAEPparams()), oaepPublicKey));
         CMSEnvelopedData generated = generator.generate(
-                new CMSProcessableByteArray(plaintext),
-                new JceCMSContentEncryptorBuilder(AES256_CBC).build());
+                new CMSProcessableByteArray(plaintext), new JceCMSContentEncryptorBuilder(AES256_CBC).build());
 
         ContentInfo contentInfo = ContentInfo.getInstance(ASN1Primitive.fromByteArray(generated.getEncoded()));
         EnvelopedData envelopedData = EnvelopedData.getInstance(contentInfo.getContent());
