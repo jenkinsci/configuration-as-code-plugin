@@ -4,8 +4,6 @@ import static java.util.Base64.getDecoder;
 import static jenkins.security.FIPS140.useCompliantAlgorithms;
 
 import hudson.Extension;
-import io.jenkins.cli.shaded.org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
-import io.jenkins.cli.shaded.org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.encryption.DecryptionEngine;
 import java.io.IOException;
@@ -13,6 +11,7 @@ import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.PrivateKey;
 import java.security.interfaces.RSAPrivateKey;
+import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -59,14 +58,19 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
             Set.of("1.2.840.113549.1.1.1", "1.2.840.113549.1.1.7");
 
     private final DecryptionKeyFileLoader<List<PrivateKey>> keyFileLoader = new DecryptionKeyFileLoader<>(
-            "PKCS#7 private", KEY_PROP, KEY_ENV, "configuration-as-code.decryption.pkcs7.keyFile", context -> {
+            "PKCS#7 private",
+            KEY_PROP,
+            KEY_ENV,
+            "configuration-as-code.decryption.pkcs7.keyFile",
+            context -> {
                 if (context == null
                         || context.getDecryption() == null
                         || context.getDecryption().getPkcs7() == null) {
                     return null;
                 }
                 return context.getDecryption().getPkcs7().getKeyFile();
-            });
+            },
+            true);
 
     @Override
     public String getId() {
@@ -113,6 +117,8 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
         Collection<RecipientInformation> recipients =
                 envelopedData.getRecipientInfos().getRecipients();
 
+        boolean skippedFipsDisallowedRecipient = false;
+
         for (RecipientInformation recipient : recipients) {
 
             if (!(recipient instanceof KeyTransRecipientInformation)) {
@@ -122,9 +128,8 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
             String keyEncryptionAlgorithm = recipient.getKeyEncryptionAlgOID();
 
             if (useCompliantAlgorithms() && "1.2.840.113549.1.1.1".equals(keyEncryptionAlgorithm)) {
-                throw new GeneralSecurityException(
-                        "RSA PKCS#1 v1.5 key transport is not supported in FIPS 140 compliance mode. "
-                                + "Use RSAES-OAEP instead.");
+                skippedFipsDisallowedRecipient = true;
+                continue;
             }
 
             if (!ALLOWED_KEY_ENCRYPTION_ALGORITHMS.contains(keyEncryptionAlgorithm)) {
@@ -143,6 +148,12 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
             }
         }
 
+        if (skippedFipsDisallowedRecipient) {
+            throw new GeneralSecurityException(
+                    "PKCS#7 decryption failed. RSA PKCS#1 v1.5 key transport is not supported "
+                            + "in FIPS 140 compliance mode. Use RSAES-OAEP instead.");
+        }
+
         throw new GeneralSecurityException("PKCS#7 decryption failed. No configured RSA private key "
                 + "could decrypt a supported CMS recipient.");
     }
@@ -157,12 +168,14 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
     }
 
     private String decodeUtf8(byte[] plaintext) throws GeneralSecurityException {
-        return DecryptionKeyFileLoader.decodeUtf8(plaintext, "Decrypted PKCS#7 payload is not valid UTF-8.");
+        return DecryptionUtils.decodeUtf8(plaintext, "Decrypted PKCS#7 payload is not valid UTF-8.");
     }
 
     private List<PrivateKey> getPrivateKeys(ConfigurationContext context) throws GeneralSecurityException, IOException {
         try {
             return keyFileLoader.load(context, keyPem -> List.copyOf(parsePrivateKeys(keyPem)));
+        } catch (DecryptionKeyFileLoadingException e) {
+            throw new GeneralSecurityException("Failed to load the decryption key file. " + e.getMessage(), e);
         } catch (GeneralSecurityException | IllegalArgumentException e) {
             throw new GeneralSecurityException(
                     "Failed to load configured PKCS#8 RSA private keys. " + e.getMessage(), e);
@@ -200,16 +213,14 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
 
             byte[] encodedKey = getDecoder().decode(base64Key);
 
-            PrivateKeyInfo privateKeyInfo = PrivateKeyInfo.getInstance(encodedKey);
-
-            if (!PKCSObjectIdentifiers.rsaEncryption.equals(
-                    privateKeyInfo.getPrivateKeyAlgorithm().getAlgorithm())) {
-                throw new IllegalArgumentException("Only RSA private keys are supported.");
-            }
-
             PKCS8EncodedKeySpec keySpec = new PKCS8EncodedKeySpec(encodedKey);
 
-            RSAPrivateKey rsaKey = (RSAPrivateKey) KeyFactory.getInstance("RSA").generatePrivate(keySpec);
+            RSAPrivateKey rsaKey;
+            try {
+                rsaKey = (RSAPrivateKey) KeyFactory.getInstance("RSA").generatePrivate(keySpec);
+            } catch (InvalidKeySpecException e) {
+                throw new GeneralSecurityException("Only RSA private keys are supported.", e);
+            }
 
             if (rsaKey.getModulus().bitLength() < 2048) {
                 throw new IllegalArgumentException("RSA private keys must be at least 2048 bits.");

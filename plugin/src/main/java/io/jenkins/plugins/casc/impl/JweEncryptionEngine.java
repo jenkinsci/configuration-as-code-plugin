@@ -67,14 +67,19 @@ public class JweEncryptionEngine extends DecryptionEngine {
     private static final int MAX_KID_LENGTH = 11;
 
     private final DecryptionKeyFileLoader<Map<String, PrivateKey>> keyFileLoader = new DecryptionKeyFileLoader<>(
-            "Decryption", KEY_PROP, KEY_ENV, "configuration-as-code.decryption.jwe.keyFile", context -> {
+            "Decryption",
+            KEY_PROP,
+            KEY_ENV,
+            "configuration-as-code.decryption.jwe.keyFile",
+            context -> {
                 if (context == null
                         || context.getDecryption() == null
                         || context.getDecryption().getJwe() == null) {
                     return null;
                 }
                 return context.getDecryption().getJwe().getKeyFile();
-            });
+            },
+            false);
 
     @Override
     public String getId() {
@@ -113,7 +118,7 @@ public class JweEncryptionEngine extends DecryptionEngine {
 
             jweObject.decrypt(new RSADecrypter(privateKey));
 
-            return DecryptionKeyFileLoader.decodeUtf8(
+            return DecryptionUtils.decodeUtf8(
                     jweObject.getPayload().toBytes(), "Decrypted JWE payload is not valid UTF-8.");
 
         } catch (ParseException e) {
@@ -177,6 +182,8 @@ public class JweEncryptionEngine extends DecryptionEngine {
             return keyFileLoader.load(context, this::parsePrivateKeys);
         } catch (IOException e) {
             throw new IllegalStateException("I/O error occurred while reading the decryption key file.", e);
+        } catch (DecryptionKeyFileLoadingException e) {
+            throw new IllegalStateException("Failed to load the decryption key file. " + e.getMessage(), e);
         } catch (GeneralSecurityException | IllegalArgumentException e) {
             throw new IllegalStateException(
                     "Failed to parse the PKCS#8 RSA private keys. "

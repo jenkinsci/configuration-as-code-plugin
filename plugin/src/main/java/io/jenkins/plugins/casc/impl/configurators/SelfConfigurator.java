@@ -12,6 +12,7 @@ import io.jenkins.plugins.casc.model.CNode;
 import io.jenkins.plugins.casc.model.Mapping;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 
@@ -66,7 +67,6 @@ public class SelfConfigurator extends BaseConfigurator<ConfigurationContext>
             }
 
             if (pkcs7 != null) {
-                // Configure the PKCS#7/CMS EnvelopedData decryption engine.
                 configurePkcs7(pkcs7, instance, context);
             }
 
@@ -129,7 +129,7 @@ public class SelfConfigurator extends BaseConfigurator<ConfigurationContext>
             ConfigurationContext context,
             String engine,
             Consumer<T> configurationSetter,
-            java.util.function.Function<String, T> configurationFactory)
+            Function<String, T> configurationFactory)
             throws ConfiguratorException {
 
         Mapping mapping = node.asMapping();

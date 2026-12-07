@@ -1,16 +1,10 @@
 package io.jenkins.plugins.casc.impl;
 
-import static java.nio.ByteBuffer.wrap;
-import static java.nio.charset.CodingErrorAction.REPORT;
-import static java.nio.charset.StandardCharsets.UTF_8;
-
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.model.Scalar;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CharsetDecoder;
 import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -34,6 +28,7 @@ final class DecryptionKeyFileLoader<T> {
     private final String environmentName;
     private final String yamlPathDescription;
     private final Function<ConfigurationContext, String> yamlPathResolver;
+    private final boolean requireAbsolutePath;
 
     private T cachedKeys;
     private byte[] cachedContentHash;
@@ -43,12 +38,14 @@ final class DecryptionKeyFileLoader<T> {
             String propertyName,
             String environmentName,
             String yamlPathDescription,
-            Function<ConfigurationContext, String> yamlPathResolver) {
+            Function<ConfigurationContext, String> yamlPathResolver,
+            boolean requireAbsolutePath) {
         this.keyLabel = keyLabel;
         this.propertyName = propertyName;
         this.environmentName = environmentName;
         this.yamlPathDescription = yamlPathDescription;
         this.yamlPathResolver = yamlPathResolver;
+        this.requireAbsolutePath = requireAbsolutePath;
     }
 
     synchronized T load(ConfigurationContext context, KeyParser<T> parser)
@@ -61,7 +58,7 @@ final class DecryptionKeyFileLoader<T> {
         }
 
         if (keyBytes.length > MAX_KEY_FILE_SIZE_BYTES) {
-            throw new GeneralSecurityException(
+            throw new DecryptionKeyFileLoadingException(
                     keyLabel + " key file exceeds the maximum allowed size (64KB). Check configuration.");
         }
 
@@ -70,7 +67,12 @@ final class DecryptionKeyFileLoader<T> {
             return cachedKeys;
         }
 
-        String keyPem = decodeUtf8(keyBytes);
+        String keyPem;
+        try {
+            keyPem = DecryptionUtils.decodeUtf8(keyBytes, "Key file is not valid UTF-8.");
+        } catch (GeneralSecurityException e) {
+            throw new DecryptionKeyFileLoadingException(e.getMessage(), e.getCause() == null ? e : e.getCause());
+        }
         if (keyPem.startsWith("\uFEFF")) {
             keyPem = keyPem.substring(1);
         }
@@ -79,19 +81,6 @@ final class DecryptionKeyFileLoader<T> {
         cachedKeys = parsedKeys;
         cachedContentHash = newHash;
         return parsedKeys;
-    }
-
-    static String decodeUtf8(byte[] bytes) throws GeneralSecurityException {
-        return decodeUtf8(bytes, "Key file is not valid UTF-8.");
-    }
-
-    static String decodeUtf8(byte[] bytes, String errorMessage) throws GeneralSecurityException {
-        CharsetDecoder decoder = UTF_8.newDecoder().onMalformedInput(REPORT).onUnmappableCharacter(REPORT);
-        try {
-            return decoder.decode(wrap(bytes)).toString();
-        } catch (CharacterCodingException e) {
-            throw new GeneralSecurityException(errorMessage, e);
-        }
     }
 
     private File resolveKeyFile(ConfigurationContext context) {
@@ -128,7 +117,7 @@ final class DecryptionKeyFileLoader<T> {
 
     private File validateKeyFile(String keyPath, String source) {
         File keyFile = new File(keyPath);
-        if (!keyFile.isAbsolute()) {
+        if (requireAbsolutePath && !keyFile.isAbsolute()) {
             throw new IllegalStateException(keyLabel + " key file path must be absolute.");
         }
         if (!keyFile.exists()) {

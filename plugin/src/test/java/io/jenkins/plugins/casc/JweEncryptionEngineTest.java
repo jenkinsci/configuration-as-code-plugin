@@ -5,6 +5,7 @@ import static com.nimbusds.jose.EncryptionMethod.A128GCM;
 import static com.nimbusds.jose.EncryptionMethod.A256GCM;
 import static com.nimbusds.jose.JWEAlgorithm.RSA_OAEP_256;
 import static com.nimbusds.jose.JWEAlgorithm.RSA_OAEP_384;
+import static io.jenkins.plugins.casc.impl.JweEncryptionEngine.KEY_ENV;
 import static io.jenkins.plugins.casc.impl.JweEncryptionEngine.KEY_PROP;
 import static java.lang.String.format;
 import static java.lang.System.clearProperty;
@@ -67,12 +68,20 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import uk.org.webcompere.systemstubs.environment.EnvironmentVariables;
+import uk.org.webcompere.systemstubs.jupiter.SystemStub;
+import uk.org.webcompere.systemstubs.jupiter.SystemStubsExtension;
 
+@ExtendWith(SystemStubsExtension.class)
 class JweEncryptionEngineTest {
+
+    @SystemStub
+    private EnvironmentVariables environmentVariables = new EnvironmentVariables();
 
     private JweEncryptionEngine engine;
     private KeyPair keyPair;
@@ -202,6 +211,32 @@ class JweEncryptionEngineTest {
     }
 
     @Test
+    void acceptsRelativeSystemPropertyKeyFilePath() throws Exception {
+        Path relativeKeyPath = Path.of("").toAbsolutePath().relativize(keyFile.toAbsolutePath());
+        assumeTrue(!relativeKeyPath.isAbsolute());
+
+        setProperty(KEY_PROP, relativeKeyPath.toString());
+
+        String kid = computeKeyId(keyPair.getPrivate());
+        String ciphertext = encrypt("relative-path-secret", keyPair.getPublic(), kid);
+
+        assertEquals("relative-path-secret", engine.decrypt(ciphertext, null));
+    }
+
+    @Test
+    void acceptsRelativeEnvironmentVariableKeyFilePath() throws Exception {
+        clearProperty(KEY_PROP);
+        Path relativeKeyPath = Path.of("").toAbsolutePath().relativize(keyFile.toAbsolutePath());
+        assumeTrue(!relativeKeyPath.isAbsolute());
+        environmentVariables.set(KEY_ENV, relativeKeyPath.toString());
+
+        String kid = computeKeyId(keyPair.getPrivate());
+        String ciphertext = encrypt("relative-path-secret", keyPair.getPublic(), kid);
+
+        assertEquals("relative-path-secret", engine.decrypt(ciphertext, null));
+    }
+
+    @Test
     void failsWhenKeyFileDoesNotExist() throws Exception {
         setProperty(
                 KEY_PROP,
@@ -243,7 +278,23 @@ class JweEncryptionEngineTest {
         String kid = computeKeyId(keyPair.getPrivate());
         String ciphertext = encrypt("secret", keyPair.getPublic(), kid);
 
-        assertThrows(IllegalStateException.class, () -> new JweEncryptionEngine().decrypt(ciphertext, null));
+        IllegalStateException exception =
+                assertThrows(IllegalStateException.class, () -> new JweEncryptionEngine().decrypt(ciphertext, null));
+        assertTrue(exception.getMessage().startsWith("Failed to load the decryption key file."));
+        assertTrue(exception.getMessage().contains("maximum allowed size"));
+    }
+
+    @Test
+    void rejectsInvalidUtf8KeyFileAsLoadingFailure() throws Exception {
+        write(keyFile, new byte[] {(byte) 0xC3, 0x28});
+
+        String kid = computeKeyId(keyPair.getPrivate());
+        String ciphertext = encrypt("secret", keyPair.getPublic(), kid);
+
+        IllegalStateException exception =
+                assertThrows(IllegalStateException.class, () -> new JweEncryptionEngine().decrypt(ciphertext, null));
+        assertTrue(exception.getMessage().startsWith("Failed to load the decryption key file."));
+        assertTrue(exception.getMessage().contains("not valid UTF-8"));
     }
 
     @Test

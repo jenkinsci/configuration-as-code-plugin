@@ -93,10 +93,25 @@ class DecryptionKeyFileLoaderTest {
         write(keyFile, new byte[] {(byte) 0xC3, 0x28});
         setProperty(PROPERTY, keyFile.toAbsolutePath().toString());
 
-        GeneralSecurityException exception =
-                assertThrows(GeneralSecurityException.class, () -> loader().load(null, value -> value));
+        DecryptionKeyFileLoadingException exception =
+                assertThrows(DecryptionKeyFileLoadingException.class, () -> loader().load(null, value -> value));
 
         assertEquals("Key file is not valid UTF-8.", exception.getMessage());
+        assertEquals("MalformedInputException", exception.getCause().getClass().getSimpleName());
+    }
+
+    @Test
+    void rejectsOversizedKeyFileAsLoadingFailure() throws Exception {
+        Path keyFile = tempDir.resolve("keys.pem");
+        write(keyFile, new byte[(int) DecryptionKeyFileLoader.MAX_KEY_FILE_SIZE_BYTES + 1]);
+        setProperty(PROPERTY, keyFile.toAbsolutePath().toString());
+
+        DecryptionKeyFileLoadingException exception =
+                assertThrows(DecryptionKeyFileLoadingException.class, () -> loader().load(null, value -> value));
+
+        assertEquals(
+                "Test decryption key file exceeds the maximum allowed size (64KB). Check configuration.",
+                exception.getMessage());
     }
 
     private static <T> DecryptionKeyFileLoader<T> loader() {
@@ -105,6 +120,7 @@ class DecryptionKeyFileLoaderTest {
                 PROPERTY,
                 "CASC_TEST_DECRYPTION_KEY_FILE",
                 "configuration-as-code.decryption.test.keyFile",
-                ignored -> null);
+                ignored -> null,
+                true);
     }
 }
