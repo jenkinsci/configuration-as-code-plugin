@@ -653,7 +653,7 @@ class Pkcs7EncryptionEngineTest {
         GeneralSecurityException exception =
                 assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
 
-        assertThat(exception.getMessage(), containsString("Only RSA private keys are supported"));
+        assertThat(exception.getMessage(), containsString("Failed to load configured PKCS#8 RSA private keys"));
         assertThat(exception.getCause(), notNullValue());
     }
 
@@ -711,6 +711,24 @@ class Pkcs7EncryptionEngineTest {
     @Test
     void decryptsRsaPkcs1V15KeyTransportOutsideFipsMode() throws Exception {
         assertThat(decryptOpenSslFixture("aes128-rsa-v15.der"), equalTo(openSslFixturePlaintext()));
+    }
+
+    @Test
+    void rejectsRsaPssPrivateKey() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSASSA-PSS");
+        generator.initialize(2048);
+        KeyPair rsaPssKeyPair = generator.generateKeyPair();
+
+        writePrivateKeys(keyFile, rsaPssKeyPair.getPrivate());
+
+        String encrypted = encryptCms(SECRET.getBytes(UTF_8), AES256_CBC, keyPair.getPublic());
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(encrypted, null));
+
+        assertThat(
+                exception.getMessage(),
+                containsString("Invalid or unsupported private key. Only unencrypted PKCS#8 RSA keys are supported."));
     }
 
     private static String relabelContentEncryptionAlgorithm(String encrypted, ASN1ObjectIdentifier targetAlgorithm)

@@ -215,11 +215,16 @@ public class Pkcs7EncryptionEngine extends DecryptionEngine {
 
             PKCS8EncodedKeySpec keySpec = new PKCS8EncodedKeySpec(encodedKey);
 
-            RSAPrivateKey rsaKey;
+            PrivateKey privateKey;
             try {
-                rsaKey = (RSAPrivateKey) KeyFactory.getInstance("RSA").generatePrivate(keySpec);
+                privateKey = KeyFactory.getInstance("RSA").generatePrivate(keySpec);
             } catch (InvalidKeySpecException e) {
-                throw new GeneralSecurityException("Only RSA private keys are supported.", e);
+                throw new GeneralSecurityException(
+                        "Invalid or unsupported private key. Only unencrypted PKCS#8 RSA keys are supported.", e);
+            }
+
+            if (!(privateKey instanceof RSAPrivateKey rsaKey) || !"RSA".equals(rsaKey.getAlgorithm())) {
+                throw new GeneralSecurityException("Only RSA private keys are supported.");
             }
 
             if (rsaKey.getModulus().bitLength() < 2048) {
