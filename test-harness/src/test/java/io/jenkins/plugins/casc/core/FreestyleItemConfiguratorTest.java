@@ -3,14 +3,22 @@ package io.jenkins.plugins.casc.core;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import hudson.Launcher;
+import hudson.model.AbstractBuild;
+import hudson.model.AbstractProject;
+import hudson.model.BuildListener;
 import hudson.model.FreeStyleProject;
 import hudson.model.ParametersDefinitionProperty;
 import hudson.model.StringParameterDefinition;
 import hudson.tasks.ArtifactArchiver;
 import hudson.tasks.BatchFile;
+import hudson.tasks.BuildStepDescriptor;
+import hudson.tasks.Builder;
 import hudson.tasks.LogRotator;
 import hudson.tasks.Shell;
 import hudson.triggers.TimerTrigger;
@@ -19,14 +27,20 @@ import io.jenkins.plugins.casc.ConfigurationAsCode;
 import io.jenkins.plugins.casc.ConfiguratorException;
 import io.jenkins.plugins.casc.misc.ConfiguredWithCode;
 import io.jenkins.plugins.casc.misc.JenkinsConfiguredWithCodeRule;
+import io.jenkins.plugins.casc.yaml.YamlSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.annotation.PostConstruct;
 import jenkins.model.Jenkins;
+import org.jenkinsci.Symbol;
 import org.junit.Rule;
 import org.junit.Test;
+import org.jvnet.hudson.test.TestExtension;
+import org.kohsuke.stapler.DataBoundConstructor;
 
 public class FreestyleItemConfiguratorTest {
 
@@ -189,6 +203,75 @@ public class FreestyleItemConfiguratorTest {
             fail("Should have thrown ConfiguratorException for unknown property");
         } catch (ConfiguratorException e) {
             assertTrue(e.getMessage() != null || e.getCause() instanceof ConfiguratorException);
+        }
+    }
+
+    @Test
+    public void shouldRejectUnknownPropertyInCheck() throws Exception {
+        String yaml = "items:\n  - freestyle:\n      name: bad-check-job\n      unknownProperty: 123";
+        Path tempFile = Files.createTempFile("bad-check-job", ".yaml");
+        tempFile.toFile().deleteOnExit();
+        Files.writeString(tempFile, yaml);
+
+        ConfiguratorException e = assertThrows(
+                ConfiguratorException.class, () -> ConfigurationAsCode.get().checkWith(YamlSource.of(tempFile)));
+
+        assertTrue(
+                "Message did not match. Got: " + e.getMessage(), e.getMessage().contains("unknownProperty"));
+        assertNull("Check must not create the job", Jenkins.get().getItem("bad-check-job"));
+    }
+
+    @Test
+    public void shouldCheckValidJobWithoutCreatingIt() throws Exception {
+        ConfigurationAsCode.get()
+                .checkWith(YamlSource.of(Objects.requireNonNull(getClass().getResource("freestyle-job-full.yaml"))
+                        .toExternalForm()));
+
+        assertNull("Check must not create the job", Jenkins.get().getItem("my-freestyle-full-job"));
+    }
+
+    @Test
+    public void shouldNotRunPostConstructOfBuildersInCheck() throws Exception {
+        String yaml =
+                "items:\n  - freestyle:\n      name: post-construct-job\n      builders:\n        - postConstructCounting\n";
+        Path tempFile = Files.createTempFile("post-construct-job", ".yaml");
+        tempFile.toFile().deleteOnExit();
+        Files.writeString(tempFile, yaml);
+        PostConstructCountingBuilder.POST_CONSTRUCT_CALLS.set(0);
+
+        ConfigurationAsCode.get().checkWith(YamlSource.of(tempFile));
+
+        assertEquals(
+                "Check must not run @PostConstruct methods",
+                0,
+                PostConstructCountingBuilder.POST_CONSTRUCT_CALLS.get());
+        assertNull("Check must not create the job", Jenkins.get().getItem("post-construct-job"));
+    }
+
+    public static class PostConstructCountingBuilder extends Builder {
+
+        static final AtomicInteger POST_CONSTRUCT_CALLS = new AtomicInteger();
+
+        @DataBoundConstructor
+        public PostConstructCountingBuilder() {}
+
+        @PostConstruct
+        public void init() {
+            POST_CONSTRUCT_CALLS.incrementAndGet();
+        }
+
+        @Override
+        public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener) {
+            return true;
+        }
+
+        @TestExtension("shouldNotRunPostConstructOfBuildersInCheck")
+        @Symbol("postConstructCounting")
+        public static class DescriptorImpl extends BuildStepDescriptor<Builder> {
+            @Override
+            public boolean isApplicable(Class<? extends AbstractProject> jobType) {
+                return true;
+            }
         }
     }
 

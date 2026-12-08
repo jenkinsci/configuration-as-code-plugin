@@ -58,7 +58,7 @@ public class ItemsRootConfigurator extends BaseConfigurator<ItemsRootConfigurato
     @NonNull
     public ItemsRootConfigurator configure(CNode config, ConfigurationContext context) throws ConfiguratorException {
         CNode interpolatedConfig = CNodeInterpolator.interpolate(config, context);
-        doCheck(interpolatedConfig);
+        doCheck(interpolatedConfig, context, false);
         Jenkins jenkins = Jenkins.get();
 
         ItemRemoveStrategy actionOnUndeclaredItems = KEEP;
@@ -148,11 +148,12 @@ public class ItemsRootConfigurator extends BaseConfigurator<ItemsRootConfigurato
     @Override
     public ItemsRootConfigurator check(CNode config, ConfigurationContext context) throws ConfiguratorException {
         CNode interpolatedConfig = CNodeInterpolator.interpolate(config, context);
-        doCheck(interpolatedConfig);
+        doCheck(interpolatedConfig, context, true);
         return this;
     }
 
-    private void doCheck(CNode interpolatedConfig) throws ConfiguratorException {
+    private void doCheck(CNode interpolatedConfig, ConfigurationContext context, boolean checkItemProperties)
+            throws ConfiguratorException {
         CNode itemsSequence = interpolatedConfig;
 
         if (interpolatedConfig instanceof Mapping) {
@@ -207,6 +208,10 @@ public class ItemsRootConfigurator extends BaseConfigurator<ItemsRootConfigurato
             ItemConfigurator<?> configurator = findConfigurator(type);
             if (configurator == null) {
                 throw new ConfiguratorException("No ItemConfigurator found for type: " + type);
+            }
+
+            if (checkItemProperties) {
+                configurator.check(properties.clone(), context);
             }
         }
 

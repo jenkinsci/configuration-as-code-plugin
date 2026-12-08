@@ -98,6 +98,16 @@ public class FreestyleItemConfigurator extends BaseConfigurator<FreeStyleProject
         throw new UnsupportedOperationException("Freestyle projects must be created with a name");
     }
 
+    /**
+     * Validates the item attributes in dry-run mode, without creating or changing any item.
+     * Dry-run never sets values on the target instance, so no project instance is needed.
+     */
+    @Override
+    public FreeStyleProject check(CNode config, ConfigurationContext context) throws ConfiguratorException {
+        configure(config.asMapping(), null, true, context);
+        return null;
+    }
+
     @Override
     public FreeStyleProject configure(String name, CNode config, ConfigurationContext context)
             throws ConfiguratorException {
