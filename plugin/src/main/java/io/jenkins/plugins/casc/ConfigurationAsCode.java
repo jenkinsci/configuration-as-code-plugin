@@ -114,6 +114,7 @@ public class ConfigurationAsCode extends ManagementLink {
     public static final String CASC_JENKINS_CONFIG_PROPERTY = "casc.jenkins.config";
     public static final String CASC_JENKINS_CONFIG_ENV = "CASC_JENKINS_CONFIG";
     public static final String DEFAULT_JENKINS_YAML_PATH = "jenkins.yaml";
+    public static final String DEFAULT_JENKINS_YAML_DIRECTORY = DEFAULT_JENKINS_YAML_PATH + ".d";
     public static final String YAML_FILES_PATTERN = "glob:**.{yml,yaml,YAML,YML}";
     public static final String ALLOW_ANONYMOUS_SCHEMA_PROPERTY = "io.jenkins.plugins.casc.allowAnonymousSchema";
 
@@ -475,9 +476,15 @@ public class ConfigurationAsCode extends ManagementLink {
         }
 
         if (configParameter == null) {
-            String fullPath = Jenkins.get().getRootDir() + File.separator + DEFAULT_JENKINS_YAML_PATH;
-            if (Files.exists(Paths.get(fullPath))) {
-                configParameter = fullPath;
+            Path rootDir = Jenkins.get().getRootDir().toPath();
+            Path defaultFile = rootDir.resolve(DEFAULT_JENKINS_YAML_PATH);
+            if (Files.exists(defaultFile)) {
+                configParameter = defaultFile.toString();
+            } else {
+                Path defaultDirectory = rootDir.resolve(DEFAULT_JENKINS_YAML_DIRECTORY);
+                if (Files.isDirectory(defaultDirectory)) {
+                    configParameter = defaultDirectory.toString();
+                }
             }
         }
 
