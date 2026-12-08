@@ -13,6 +13,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.Files.createTempFile;
 import static java.nio.file.Files.isReadable;
 import static java.nio.file.Files.writeString;
+import static java.util.Base64.getEncoder;
 import static java.util.Base64.getMimeEncoder;
 import static java.util.Base64.getUrlEncoder;
 import static jenkins.model.Jenkins.ADMINISTER;
@@ -31,6 +32,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.nimbusds.jose.JWEHeader;
 import com.nimbusds.jose.JWEObject;
+import com.nimbusds.jose.JWEObjectJSON;
 import com.nimbusds.jose.Payload;
 import com.nimbusds.jose.crypto.RSAEncrypter;
 import hudson.ProxyConfiguration;
@@ -134,6 +136,19 @@ class JweYamlConfigurationIntegrationTest {
         assertThat(exported, containsString(secretAfter));
         assertThat(exported, not(containsString("decryption:")));
         assertThat(exported, not(containsString(yamlPath(fixture.keyFile))));
+    }
+
+    @Test
+    void configureDecryptsFlattenedAndGeneralJsonJweFromYaml(JenkinsRule j) throws Exception {
+        RsaFixture fixture = new RsaFixture(tempDir, "json-serialization.pem");
+
+        String flattenedSecret = "yaml-flattened-json-secret";
+        configureWithMessage(fixture.keyFile, decryptExpression(fixture.encryptJson(flattenedSecret, false)));
+        assertThat(j.jenkins.getSystemMessage(), equalTo(flattenedSecret));
+
+        String generalSecret = "yaml-general-json-secret";
+        configureWithMessage(fixture.keyFile, decryptExpression(fixture.encryptJson(generalSecret, true)));
+        assertThat(j.jenkins.getSystemMessage(), equalTo(generalSecret));
     }
 
     @Test
@@ -758,6 +773,11 @@ class JweYamlConfigurationIntegrationTest {
         }
     }
 
+    private static String decryptExpression(String serializedJwe) {
+        String encodedJwe = getEncoder().encodeToString(serializedJwe.getBytes(UTF_8));
+        return "${decrypt:jwe:${decodeBase64:" + encodedJwe + "}}";
+    }
+
     private void configureWithMessage(Path yamlKeyFile, String systemMessageValue) throws Exception {
         String yaml = """
                 configuration-as-code:
@@ -833,6 +853,15 @@ class JweYamlConfigurationIntegrationTest {
             JWEObject jwe = new JWEObject(header, new Payload(plaintext));
             jwe.encrypt(new RSAEncrypter((RSAPublicKey) keyPair.getPublic()));
             return jwe.serialize();
+        }
+
+        String encryptJson(String plaintext, boolean general) throws Exception {
+            JWEHeader header =
+                    new JWEHeader.Builder(RSA_OAEP_256, A256GCM).keyID(kid).build();
+            JWEObject jwe = new JWEObject(header, new Payload(plaintext));
+            jwe.encrypt(new RSAEncrypter((RSAPublicKey) keyPair.getPublic()));
+            JWEObjectJSON json = new JWEObjectJSON(jwe);
+            return general ? json.serializeGeneral() : json.serializeFlattened();
         }
     }
 }

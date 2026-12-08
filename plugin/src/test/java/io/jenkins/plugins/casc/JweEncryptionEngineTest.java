@@ -26,6 +26,8 @@ import static java.util.Base64.getDecoder;
 import static java.util.Base64.getMimeEncoder;
 import static java.util.Base64.getUrlEncoder;
 import static java.util.Objects.requireNonNull;
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -36,7 +38,9 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWEHeader;
 import com.nimbusds.jose.JWEObject;
+import com.nimbusds.jose.JWEObjectJSON;
 import com.nimbusds.jose.Payload;
+import com.nimbusds.jose.UnprotectedHeader;
 import com.nimbusds.jose.crypto.RSAEncrypter;
 import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.RSAKey;
@@ -61,6 +65,7 @@ import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.RSAPrivateKeySpec;
 import java.security.spec.RSAPublicKeySpec;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -369,6 +374,164 @@ class JweEncryptionEngineTest {
         writePrivateKey(keyFile, privateKey);
 
         assertEquals("node-jose-interop-secret", engine.decrypt(fixture, null));
+    }
+
+    @Test
+    void decryptsFlattenedJsonSerialization() throws Exception {
+        String secret = "flattened-json-secret";
+        String ciphertext = encryptJson(secret, keyPair.getPublic(), computeKeyId(keyPair.getPrivate()), false);
+
+        assertTrue(ciphertext.startsWith("{"));
+        assertEquals(secret, engine.decrypt(ciphertext, null));
+    }
+
+    @Test
+    void decryptsGeneralJsonSerializationWithSingleRecipient() throws Exception {
+        String secret = "general-json-secret";
+        String ciphertext = encryptJson(secret, keyPair.getPublic(), computeKeyId(keyPair.getPrivate()), true);
+
+        assertTrue(ciphertext.contains("\"recipients\""));
+        assertEquals(secret, engine.decrypt(ciphertext, null));
+    }
+
+    @Test
+    void rejectsGeneralJsonSerializationWithMultipleRecipients() throws Exception {
+        String compact = encrypt("multiple-recipients-secret", keyPair.getPublic(), computeKeyId(keyPair.getPrivate()));
+        JWEObjectJSON singleRecipient = new JWEObjectJSON(JWEObject.parse(compact));
+        List<JWEObjectJSON.Recipient> recipients = new ArrayList<>(singleRecipient.getRecipients());
+        recipients.add(recipients.get(0));
+
+        JWEObjectJSON multipleRecipients = new JWEObjectJSON(
+                singleRecipient.getHeader(),
+                singleRecipient.getCipherText(),
+                singleRecipient.getIV(),
+                singleRecipient.getAuthTag(),
+                recipients,
+                singleRecipient.getUnprotectedHeader(),
+                null);
+
+        assertThrows(GeneralSecurityException.class, () -> engine.decrypt(multipleRecipients.serializeGeneral(), null));
+    }
+
+    @Test
+    void decryptsJsonSerializationWithSharedUnprotectedHeader() throws Exception {
+        String secret = "shared-unprotected-header-secret";
+        JWEHeader protectedHeader = new JWEHeader.Builder(RSA_OAEP_256, A256GCM)
+                .keyID(computeKeyId(keyPair.getPrivate()))
+                .build();
+        JWEObjectJSON jwe = new JWEObjectJSON(
+                protectedHeader,
+                new Payload(secret),
+                new UnprotectedHeader.Builder().param("typ", "JWE").build(),
+                null);
+        jwe.encrypt(new RSAEncrypter((RSAPublicKey) keyPair.getPublic()));
+
+        assertEquals(secret, engine.decrypt(jwe.serializeFlattened(), null));
+    }
+
+    @Test
+    void decryptsGeneralJsonSerializationWithRecipientUnprotectedHeader() throws Exception {
+        String secret = "recipient-unprotected-header-secret";
+        String compact = encrypt(secret, keyPair.getPublic(), computeKeyId(keyPair.getPrivate()));
+        JWEObjectJSON parsed = new JWEObjectJSON(JWEObject.parse(compact));
+        JWEObjectJSON.Recipient originalRecipient = parsed.getRecipients().get(0);
+        List<JWEObjectJSON.Recipient> recipients = List.of(new JWEObjectJSON.Recipient(
+                new UnprotectedHeader.Builder().param("cty", "text/plain").build(),
+                originalRecipient.getEncryptedKey()));
+        JWEObjectJSON withRecipientHeader = new JWEObjectJSON(
+                parsed.getHeader(),
+                parsed.getCipherText(),
+                parsed.getIV(),
+                parsed.getAuthTag(),
+                recipients,
+                parsed.getUnprotectedHeader(),
+                null);
+
+        assertEquals(secret, engine.decrypt(withRecipientHeader.serializeGeneral(), null));
+    }
+
+    @Test
+    void rejectsDuplicateProtectedAndSharedUnprotectedHeaderParameters() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+        String compact = encrypt("duplicate-header-secret", keyPair.getPublic(), kid);
+        JWEObjectJSON parsed = new JWEObjectJSON(JWEObject.parse(compact));
+        JWEObjectJSON jwe = new JWEObjectJSON(
+                parsed.getHeader(),
+                parsed.getCipherText(),
+                parsed.getIV(),
+                parsed.getAuthTag(),
+                parsed.getRecipients(),
+                new UnprotectedHeader.Builder().keyID(kid).build(),
+                null);
+        String serialized = jwe.serializeFlattened();
+
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> engine.decrypt(serialized, null));
+
+        assertThat(exception.getMessage(), containsString("Failed to parse JWE payload"));
+    }
+
+    @Test
+    void rejectsUnsupportedSharedUnprotectedHeaderParameters() throws Exception {
+        JWEHeader protectedHeader = new JWEHeader.Builder(RSA_OAEP_256, A256GCM)
+                .keyID(computeKeyId(keyPair.getPrivate()))
+                .build();
+        JWEObjectJSON jwe = new JWEObjectJSON(
+                protectedHeader,
+                new Payload("unsupported-unprotected-header-secret"),
+                new UnprotectedHeader.Builder().param("custom", "value").build(),
+                null);
+        jwe.encrypt(new RSAEncrypter((RSAPublicKey) keyPair.getPublic()));
+
+        assertThrows(GeneralSecurityException.class, () -> engine.decrypt(jwe.serializeFlattened(), null));
+    }
+
+    @Test
+    void decryptsJsonSerializationWithExternalAuthenticatedData() throws Exception {
+        String secret = "json-aad-secret";
+        String kid = computeKeyId(keyPair.getPrivate());
+        JWEHeader protectedHeader =
+                new JWEHeader.Builder(RSA_OAEP_256, A256GCM).keyID(kid).build();
+        byte[] aad = "external-json-aad".getBytes(UTF_8);
+        JWEObjectJSON jwe = new JWEObjectJSON(protectedHeader, new Payload(secret), null, aad);
+        jwe.encrypt(new RSAEncrypter((RSAPublicKey) keyPair.getPublic()));
+
+        assertEquals(secret, engine.decrypt(jwe.serializeFlattened(), null));
+    }
+
+    @Test
+    void rejectsKidOnlyPresentInSharedUnprotectedHeader() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+        JWEHeader protectedHeader = new JWEHeader.Builder(RSA_OAEP_256, A256GCM).build();
+        JWEObjectJSON jwe = new JWEObjectJSON(
+                protectedHeader,
+                new Payload("unprotected-kid-secret"),
+                new UnprotectedHeader.Builder().keyID(kid).build(),
+                null);
+        jwe.encrypt(new RSAEncrypter((RSAPublicKey) keyPair.getPublic()));
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(jwe.serializeFlattened(), null));
+
+        assertEquals("JWE header must contain alg, enc, and kid.", exception.getMessage());
+    }
+
+    @Test
+    void acceptsWhitespaceInJsonSerialization() throws Exception {
+        String secret = "pretty-json-secret";
+        String ciphertext = encryptJson(secret, keyPair.getPublic(), computeKeyId(keyPair.getPrivate()), true);
+        String prettyJson =
+                ciphertext.replace(",", ",\n  ").replace("{", "{\n  ").replace("}", "\n}");
+
+        assertEquals(secret, engine.decrypt(prettyJson, null));
+    }
+
+    @Test
+    void rejectsMalformedJsonSerialization() {
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> engine.decrypt("{not-valid-json}", null));
+
+        assertTrue(exception.getMessage().contains("Failed to parse JWE payload"));
     }
 
     @Test
@@ -903,6 +1066,17 @@ class JweEncryptionEngineTest {
         JWEObject jwe = new JWEObject(header, new Payload(plaintext));
         jwe.encrypt(new RSAEncrypter((RSAPublicKey) publicKey));
         return jwe.serialize();
+    }
+
+    private static String encryptJson(String plaintext, PublicKey publicKey, String kid, boolean general)
+            throws Exception {
+        JWEHeader header =
+                new JWEHeader.Builder(RSA_OAEP_256, A256GCM).keyID(kid).build();
+        JWEObject compact = new JWEObject(header, new Payload(plaintext));
+        compact.encrypt(new RSAEncrypter((RSAPublicKey) publicKey));
+
+        JWEObjectJSON json = new JWEObjectJSON(compact);
+        return general ? json.serializeGeneral() : json.serializeFlattened();
     }
 
     private static String formatPrivateKeyPem(PrivateKey privateKey) {

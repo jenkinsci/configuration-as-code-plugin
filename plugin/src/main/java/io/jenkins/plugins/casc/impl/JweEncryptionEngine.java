@@ -9,6 +9,8 @@ import static java.util.Base64.getUrlEncoder;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWEHeader;
 import com.nimbusds.jose.JWEObject;
+import com.nimbusds.jose.JWEObjectJSON;
+import com.nimbusds.jose.UnprotectedHeader;
 import com.nimbusds.jose.crypto.RSADecrypter;
 import hudson.Extension;
 import io.jenkins.plugins.casc.ConfigurationContext;
@@ -24,6 +26,8 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.RSAPublicKeySpec;
 import java.text.ParseException;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -34,8 +38,9 @@ import java.util.Set;
  * and AES-256-GCM to decrypt the payload. This supports larger secrets
  * without the plaintext size restrictions of direct RSA encryption.
  * <p>
- * Format Requirement: Accepts JWE Compact Serialization with
- * RSA-OAEP-256, A256GCM, and a key ID in the protected header.
+ * Format Requirement: Accepts JWE Compact Serialization and single-recipient
+ * JWE JSON Serialization (Flattened and General) with RSA-OAEP-256, A256GCM,
+ * and a key ID in the protected header.
  * Private keys must be unencrypted PKCS#8 RSA PEM blocks concatenated
  * in a single file.
  * <p>
@@ -57,7 +62,7 @@ public class JweEncryptionEngine extends DecryptionEngine {
     public static final String KEY_ENV = "CASC_DECRYPTION_KEY_FILE";
     public static final String KEY_PROP = "casc.decryption.key.file";
 
-    // Standard expected header parameters for JCasC JWE compact serialization.
+    // Standard expected header parameters for JCasC JWE payloads.
     private static final Set<String> ALLOWED_HEADER_PARAMS = Set.of("alg", "enc", "kid", "typ", "cty");
 
     // 10 MB character limit to prevent resource exhaustion during parsing/decryption.
@@ -93,28 +98,32 @@ public class JweEncryptionEngine extends DecryptionEngine {
             throw new IllegalArgumentException("JWE payload must not be empty.");
         }
 
+        if (encryptedData.length() > MAX_JWE_SIZE_BYTES) {
+            throw new IllegalArgumentException("JWE payload exceeds the maximum allowed size.");
+        }
+
+        if (isJsonSerialization(encryptedData)) {
+            return decryptJsonSerialization(encryptedData, context);
+        }
+
+        return decryptCompactSerialization(encryptedData, context);
+    }
+
+    private static boolean isJsonSerialization(String encryptedData) {
+        return encryptedData.trim().startsWith("{");
+    }
+
+    private String decryptCompactSerialization(String encryptedData, ConfigurationContext context)
+            throws GeneralSecurityException {
         if (encryptedData.chars().anyMatch(Character::isWhitespace)) {
             throw new IllegalArgumentException("JWE payload must not contain whitespace. "
                     + "Ensure it uses a single-line JWE Compact Serialization.");
         }
 
-        if (encryptedData.length() > MAX_JWE_SIZE_BYTES) {
-            throw new IllegalArgumentException("JWE payload exceeds the maximum allowed size.");
-        }
-
         try {
             JWEObject jweObject = JWEObject.parse(encryptedData);
             String headerKid = validateHeaderAndGetKid(jweObject.getHeader());
-
-            Map<String, PrivateKey> keys = getPrivateKeys(context);
-            PrivateKey privateKey = keys.get(headerKid);
-
-            if (privateKey == null) {
-                throw new GeneralSecurityException("No private key found matching the JWE key ID '" + headerKid + "'. "
-                        + "Available key IDs are: " + keys.keySet() + ". "
-                        + "Verify that the configured decryption key file contains "
-                        + "the corresponding private key.");
-            }
+            PrivateKey privateKey = resolvePrivateKey(headerKid, context);
 
             jweObject.decrypt(new RSADecrypter(privateKey));
 
@@ -133,7 +142,90 @@ public class JweEncryptionEngine extends DecryptionEngine {
         }
     }
 
+    private String decryptJsonSerialization(String encryptedData, ConfigurationContext context)
+            throws GeneralSecurityException {
+        try {
+            JWEObjectJSON jweObject = JWEObjectJSON.parse(encryptedData);
+            JWEHeader protectedHeader = jweObject.getHeader();
+            String headerKid = validateHeaderAndGetKid(protectedHeader);
+
+            List<JWEObjectJSON.Recipient> recipients = jweObject.getRecipients();
+            if (recipients == null || recipients.size() != 1) {
+                throw new GeneralSecurityException("JWE JSON Serialization must contain exactly one recipient.");
+            }
+
+            validateUnprotectedHeaders(
+                    protectedHeader.getIncludedParams(),
+                    jweObject.getUnprotectedHeader(),
+                    recipients.get(0).getUnprotectedHeader());
+
+            PrivateKey privateKey = resolvePrivateKey(headerKid, context);
+
+            jweObject.decrypt(new RSADecrypter(privateKey));
+
+            return DecryptionUtils.decodeUtf8(
+                    jweObject.getPayload().toBytes(), "Decrypted JWE payload is not valid UTF-8.");
+
+        } catch (ParseException e) {
+            throw new IllegalArgumentException(
+                    "Failed to parse JWE payload. Ensure it uses valid JWE JSON Serialization.", e);
+        } catch (JOSEException e) {
+            throw new GeneralSecurityException(
+                    "JWE decryption failed. Verify that the ciphertext was encrypted "
+                            + "using the matching RSA private key, RSA-OAEP-256, and A256GCM. "
+                            + "Also check that the ciphertext has not been modified.",
+                    e);
+        }
+    }
+
+    private PrivateKey resolvePrivateKey(String headerKid, ConfigurationContext context)
+            throws GeneralSecurityException {
+        Map<String, PrivateKey> keys = getPrivateKeys(context);
+        PrivateKey privateKey = keys.get(headerKid);
+
+        if (privateKey == null) {
+            throw new GeneralSecurityException("No private key found matching the JWE key ID '" + headerKid + "'. "
+                    + "Available key IDs are: " + keys.keySet() + ". "
+                    + "Verify that the configured decryption key file contains "
+                    + "the corresponding private key.");
+        }
+
+        return privateKey;
+    }
+
+    private void validateUnprotectedHeaders(
+            Set<String> protectedParams,
+            UnprotectedHeader sharedUnprotectedHeader,
+            UnprotectedHeader recipientUnprotectedHeader)
+            throws GeneralSecurityException {
+        Set<String> seenParams = new HashSet<>(protectedParams);
+        validateUnprotectedHeader(sharedUnprotectedHeader, seenParams);
+        validateUnprotectedHeader(recipientUnprotectedHeader, seenParams);
+    }
+
+    private void validateUnprotectedHeader(UnprotectedHeader unprotectedHeader, Set<String> seenParams)
+            throws GeneralSecurityException {
+        if (unprotectedHeader == null) {
+            return;
+        }
+
+        for (String param : unprotectedHeader.getIncludedParams()) {
+            if (!ALLOWED_HEADER_PARAMS.contains(param)) {
+                throw new GeneralSecurityException("JWE unprotected header contains unsupported parameter '" + param
+                        + "'. Allowed parameters are alg, enc, kid, typ, and cty.");
+            }
+            if (!seenParams.add(param)) {
+                throw new GeneralSecurityException(
+                        "JWE unprotected header contains conflicting parameter '" + param + "'.");
+            }
+        }
+    }
+
     private String validateHeaderAndGetKid(JWEHeader header) throws GeneralSecurityException {
+        if (header == null) {
+            throw new GeneralSecurityException("JWE protected header is required.");
+        }
+
         if (header.getCompressionAlgorithm() != null) {
             throw new GeneralSecurityException("JWE compression is not supported.");
         }
