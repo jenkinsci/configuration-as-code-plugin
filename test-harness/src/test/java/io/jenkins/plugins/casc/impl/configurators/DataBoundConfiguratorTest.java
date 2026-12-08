@@ -27,6 +27,7 @@ import io.jenkins.plugins.casc.impl.configurators.nonnull.JakartaNullableParamet
 import io.jenkins.plugins.casc.impl.configurators.nonnull.NonnullParameterConstructor;
 import io.jenkins.plugins.casc.impl.configurators.nonnull.nonnullparampackage.PackageParametersAreNonnullByDefault;
 import io.jenkins.plugins.casc.impl.configurators.nonnull.nonnullparampackage.PackageParametersNonNullCheckForNull;
+import io.jenkins.plugins.casc.impl.configurators.nonnull.nonnullparampackage.PackageParametersNonNullNullable;
 import io.jenkins.plugins.casc.misc.Util;
 import io.jenkins.plugins.casc.model.CNode;
 import io.jenkins.plugins.casc.model.Mapping;
@@ -185,6 +186,16 @@ class DataBoundConfiguratorTest {
         ConfiguratorRegistry registry = ConfiguratorRegistry.get();
         final PackageParametersNonNullCheckForNull configured =
                 (PackageParametersNonNullCheckForNull) registry.lookupOrFail(PackageParametersNonNullCheckForNull.class)
+                        .configure(config, new ConfigurationContext(registry));
+        assertNull(configured.getSecret());
+    }
+
+    @Test
+    void packageParametersAreNonnullByDefaultButCanBeJavaxNullable() throws Exception {
+        Mapping config = new Mapping();
+        ConfiguratorRegistry registry = ConfiguratorRegistry.get();
+        final PackageParametersNonNullNullable configured =
+                (PackageParametersNonNullNullable) registry.lookupOrFail(PackageParametersNonNullNullable.class)
                         .configure(config, new ConfigurationContext(registry));
         assertNull(configured.getSecret());
     }

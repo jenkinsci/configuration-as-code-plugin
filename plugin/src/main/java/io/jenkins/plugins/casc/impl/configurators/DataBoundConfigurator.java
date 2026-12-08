@@ -49,7 +49,7 @@ public class DataBoundConfigurator<T> extends BaseConfigurator<T> {
     private static final Set<String> NONNULL_ANNOTATIONS =
             Set.of("jakarta.annotation.Nonnull", "javax.annotation.Nonnull");
     private static final Set<String> NULLABLE_ANNOTATIONS =
-            Set.of("jakarta.annotation.Nullable", "javax.annotation.CheckForNull");
+            Set.of("jakarta.annotation.Nullable", "javax.annotation.Nullable", "javax.annotation.CheckForNull");
     private static final Set<String> PARAMETERS_ARE_NONNULL_ANNOTATIONS =
             Set.of("javax.annotation.ParametersAreNonnullByDefault");
     private static final Set<String> POST_CONSTRUCT_ANNOTATIONS =
