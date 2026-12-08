@@ -1068,7 +1068,6 @@ public class ConfigurationAsCode extends ManagementLink {
     public String getHtmlHelp(Class type, String attribute) throws IOException {
         final URL resource = Klass.java(type).getResource("help-" + attribute + ".html");
         if (resource != null) {
-            // IOUtils.toString reads the stream but does not close it
             try (InputStream in = resource.openStream()) {
                 return IOUtils.toString(in, StandardCharsets.UTF_8);
             }
