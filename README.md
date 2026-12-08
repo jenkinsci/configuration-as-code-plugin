@@ -129,7 +129,9 @@ be overwritten by an update.  For RHEL/CentOS systems, you can append the follow
  
 If you do not set the `CASC_JENKINS_CONFIG` environment variable or the `casc.jenkins.config` Java
 property, the plugin will default to looking for a single config file in
-`$JENKINS_HOME/jenkins.yaml`.
+`$JENKINS_HOME/jenkins.yaml`. If that file does not exist, the plugin falls back to the
+`$JENKINS_HOME/jenkins.yaml.d` directory, which is processed like any other configuration directory,
+so a single instance can be configured from several files without setting `CASC_JENKINS_CONFIG`.
 
 If set up correctly, you should be able to browse the Configuration as Code page `Manage Jenkins` -> `Configuration as Code`.
 
