@@ -45,6 +45,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
@@ -1067,7 +1068,9 @@ public class ConfigurationAsCode extends ManagementLink {
     public String getHtmlHelp(Class type, String attribute) throws IOException {
         final URL resource = Klass.java(type).getResource("help-" + attribute + ".html");
         if (resource != null) {
-            return IOUtils.toString(resource.openStream(), StandardCharsets.UTF_8);
+            try (InputStream in = resource.openStream()) {
+                return IOUtils.toString(in, StandardCharsets.UTF_8);
+            }
         }
         return "";
     }
