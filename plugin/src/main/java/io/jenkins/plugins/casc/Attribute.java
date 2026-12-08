@@ -254,8 +254,16 @@ public class Attribute<Owner, Type> {
             boolean shouldBeMasked = isSecret(instance);
             if (multiple) {
                 Sequence seq = new Sequence();
-                if (o.getClass().isArray()) {
-                    o = Arrays.asList((Object[]) o);
+                if (o instanceof Object[] objects) {
+                    o = Arrays.asList(objects);
+                } else if (o.getClass().isArray()) {
+                    // a primitive array such as int[] is not an Object[], so copy it element by element
+                    int length = Array.getLength(o);
+                    List<Object> elements = new ArrayList<>(length);
+                    for (int i = 0; i < length; i++) {
+                        elements.add(Array.get(o, i));
+                    }
+                    o = elements;
                 }
                 if (o instanceof Iterable) {
                     for (Object value : (Iterable) o) {
