@@ -33,7 +33,8 @@ class DefaultConfigSourcesTest {
 
     @Test
     void defaultFileIsUsedAndPreferredOverDefaultDirectory(JenkinsRule j) throws Exception {
-        Files.writeString(home(j).resolve(ConfigurationAsCode.DEFAULT_JENKINS_YAML_PATH), "jenkins:\n  systemMessage: file\n");
+        Files.writeString(
+                home(j).resolve(ConfigurationAsCode.DEFAULT_JENKINS_YAML_PATH), "jenkins:\n  systemMessage: file\n");
         Path directory = Files.createDirectory(home(j).resolve(ConfigurationAsCode.DEFAULT_JENKINS_YAML_DIRECTORY));
         Files.writeString(directory.resolve("extra.yaml"), "jenkins:\n  quietPeriod: 7\n");
 
