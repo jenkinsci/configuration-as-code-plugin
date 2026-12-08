@@ -45,6 +45,9 @@ public class DataBoundConfigurator<T> extends BaseConfigurator<T> {
 
     private static final Logger LOGGER = Logger.getLogger(DataBoundConfigurator.class.getName());
 
+    /** Set while {@link #check(CNode, ConfigurationContext)} builds an instance, so constructor arguments are checked. */
+    private static final ThreadLocal<Boolean> DRY_RUN = ThreadLocal.withInitial(() -> false);
+
     // Avoid compile-time dependencies
     private static final Set<String> NONNULL_ANNOTATIONS =
             Set.of("jakarta.annotation.Nonnull", "javax.annotation.Nonnull");
@@ -91,7 +94,7 @@ public class DataBoundConfigurator<T> extends BaseConfigurator<T> {
     @Override
     protected T instance(Mapping config, ConfigurationContext context) throws ConfiguratorException {
         final Constructor dataBoundConstructor = getDataBoundConstructor();
-        return tryConstructor((Constructor<T>) dataBoundConstructor, config, context);
+        return tryConstructor((Constructor<T>) dataBoundConstructor, config, context, DRY_RUN.get());
     }
 
     @NonNull
@@ -117,10 +120,28 @@ public class DataBoundConfigurator<T> extends BaseConfigurator<T> {
     public T check(CNode config, ConfigurationContext context) throws ConfiguratorException {
         // As DataBound objects are replaced in jenkins model we can build one from configuration without side-effects
         // BUT we don't invoke @PostConstruct methods which might un some post-build registration into jenkins APIs.
-        return super.configure(config, context);
+        // Constructor arguments and setter values are checked too, so nested components don't run their
+        // @PostConstruct methods either.
+        final Mapping mapping = (config != null ? config.asMapping() : Mapping.EMPTY);
+        final T instance;
+        // Subclasses may override instance(Mapping, ConfigurationContext), so the dry-run mode is passed to
+        // tryConstructor through a thread local rather than a parameter.
+        final boolean previous = DRY_RUN.get();
+        DRY_RUN.set(true);
+        try {
+            instance = instance(mapping, context);
+        } finally {
+            if (previous) {
+                DRY_RUN.set(true);
+            } else {
+                DRY_RUN.remove();
+            }
+        }
+        configure(mapping, instance, true, context);
+        return instance;
     }
 
-    private T tryConstructor(Constructor<T> constructor, Mapping config, ConfigurationContext context)
+    private T tryConstructor(Constructor<T> constructor, Mapping config, ConfigurationContext context, boolean dryrun)
             throws ConfiguratorException {
         final Parameter[] parameters = constructor.getParameters();
         final String[] names = ClassDescriptor.loadParameterNames(constructor);
@@ -174,7 +195,7 @@ public class DataBoundConfigurator<T> extends BaseConfigurator<T> {
                         }
 
                         for (CNode o : value.asSequence()) {
-                            collection.add(lookup.configure(o, context));
+                            collection.add(dryrun ? lookup.check(o, context) : lookup.configure(o, context));
                         }
                         args[i] = collection;
 
@@ -182,7 +203,7 @@ public class DataBoundConfigurator<T> extends BaseConfigurator<T> {
                         final Type pt = parameters[i].getParameterizedType();
                         final Type k = pt != null ? pt : t;
                         final Configurator configurator = context.lookupOrFail(k);
-                        args[i] = configurator.configure(value, context);
+                        args[i] = dryrun ? configurator.check(value, context) : configurator.configure(value, context);
                     }
                     if (LOGGER.isLoggable(Level.FINE)) {
                         LOGGER.log(Level.FINE, "Setting {0}.{1} = {2}", new Object[] {

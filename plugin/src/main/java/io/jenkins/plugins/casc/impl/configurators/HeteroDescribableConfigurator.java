@@ -92,7 +92,11 @@ public class HeteroDescribableConfigurator<T extends Describable<T>> implements 
 
     @Override
     public T check(CNode config, ConfigurationContext context) {
-        return configure(config, context);
+        return preConfigure(config, context)
+                .apply((shortName, subConfig) -> lookupDescriptor(shortName, config)
+                        .map(descriptor -> forceLookupConfigurator(context, descriptor))
+                        .map(configurator -> doCheck(context, configurator, subConfig.getOrNull())))
+                .getOrNull();
     }
 
     @NonNull
@@ -325,6 +329,10 @@ public class HeteroDescribableConfigurator<T extends Describable<T>> implements 
 
     private T doConfigure(ConfigurationContext context, Configurator<T> configurator, CNode subConfig) {
         return unchecked(() -> configurator.configure(subConfig, context)).apply();
+    }
+
+    private T doCheck(ConfigurationContext context, Configurator<T> configurator, CNode subConfig) {
+        return unchecked(() -> configurator.check(subConfig, context)).apply();
     }
 
     @SuppressWarnings("unchecked")

@@ -13,6 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import hudson.model.Describable;
+import hudson.model.Descriptor;
 import hudson.util.Secret;
 import io.jenkins.plugins.casc.ConfigurationAsCode;
 import io.jenkins.plugins.casc.ConfigurationContext;
@@ -35,17 +37,21 @@ import io.jenkins.plugins.casc.model.Sequence;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.annotation.ParametersAreNonnullByDefault;
 import javax.annotation.PostConstruct;
+import org.jenkinsci.Symbol;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.LogRecorder;
+import org.jvnet.hudson.test.TestExtension;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
@@ -343,6 +349,78 @@ class DataBoundConfiguratorTest {
     }
 
     @Test
+    void checkDoesNotInvokePostConstructOnNestedComponents() throws Exception {
+        Mapping foo = new Mapping();
+        foo.put("foo", "foo");
+        foo.put("bar", "true");
+        foo.put("qix", "123");
+        Sequence foos = new Sequence();
+        foos.add(foo.clone());
+        Mapping config = new Mapping();
+        config.put("foo", foo);
+        config.put("foos", foos);
+        ConfiguratorRegistry registry = ConfiguratorRegistry.get();
+        final FooHolder holder =
+                (FooHolder) registry.lookupOrFail(FooHolder.class).check(config, new ConfigurationContext(registry));
+        assertEquals(123, holder.foo.qix);
+        assertFalse(holder.foo.initialized);
+        assertEquals(1, holder.foos.size());
+        assertFalse(holder.foos.get(0).initialized);
+    }
+
+    @Test
+    void checkDoesNotInvokePostConstructOnSetterValues() throws Exception {
+        Counted.POST_CONSTRUCT_CALLS.set(0);
+        Mapping config = new Mapping();
+        config.put("counted", new Mapping());
+        ConfiguratorRegistry registry = ConfiguratorRegistry.get();
+        registry.lookupOrFail(CountedHolder.class).check(config, new ConfigurationContext(registry));
+        assertEquals(0, Counted.POST_CONSTRUCT_CALLS.get());
+    }
+
+    @Test
+    void checkDoesNotInvokePostConstructOnDescribableConstructorParameters() throws Exception {
+        Counted.POST_CONSTRUCT_CALLS.set(0);
+        Mapping widget = new Mapping();
+        widget.put("countedWidget", new Mapping());
+        Sequence widgets = new Sequence();
+        widgets.add(widget.clone());
+        Mapping config = new Mapping();
+        config.put("widget", widget);
+        config.put("widgets", widgets);
+        ConfiguratorRegistry registry = ConfiguratorRegistry.get();
+        final WidgetHolder holder = (WidgetHolder)
+                registry.lookupOrFail(WidgetHolder.class).check(config, new ConfigurationContext(registry));
+        assertInstanceOf(CountedWidget.class, holder.widget);
+        assertEquals(1, holder.widgets.size());
+        assertEquals(0, Counted.POST_CONSTRUCT_CALLS.get());
+    }
+
+    @Test
+    void checkRejectsUnknownSetterValueAttribute() {
+        Mapping counted = new Mapping();
+        counted.put("unknown", "value");
+        Mapping config = new Mapping();
+        config.put("counted", counted);
+        ConfiguratorRegistry registry = ConfiguratorRegistry.get();
+        assertThrows(ConfiguratorException.class, () -> registry.lookupOrFail(CountedHolder.class)
+                .check(config, new ConfigurationContext(registry)));
+    }
+
+    @Test
+    void checkReportsInvalidNestedComponent() {
+        Mapping foo = new Mapping();
+        foo.put("foo", "foo");
+        foo.put("bar", "true");
+        foo.put("qix", "99");
+        Mapping config = new Mapping();
+        config.put("foo", foo);
+        ConfiguratorRegistry registry = ConfiguratorRegistry.get();
+        assertThrows(ConfiguratorException.class, () -> registry.lookupOrFail(FooHolder.class)
+                .check(config, new ConfigurationContext(registry)));
+    }
+
+    @Test
     void shouldExportArray() throws Exception {
         ArrayConstructor obj = new ArrayConstructor(new Foo[] {new Foo("", false, 0)});
 
@@ -430,6 +508,72 @@ class DataBoundConfiguratorTest {
         @DataBoundSetter
         public void setFlt(float flt) {
             this.flt = flt;
+        }
+    }
+
+    public static class FooHolder {
+        final Foo foo;
+        final List<Foo> foos;
+
+        @DataBoundConstructor
+        public FooHolder(Foo foo, List<Foo> foos) {
+            this.foo = foo;
+            this.foos = foos;
+        }
+    }
+
+    public static class Counted {
+        static final AtomicInteger POST_CONSTRUCT_CALLS = new AtomicInteger();
+
+        @DataBoundConstructor
+        public Counted() {}
+
+        @PostConstruct
+        public void init() {
+            POST_CONSTRUCT_CALLS.incrementAndGet();
+        }
+    }
+
+    public static class CountedHolder {
+        Counted counted;
+
+        @DataBoundConstructor
+        public CountedHolder() {}
+
+        @DataBoundSetter
+        public void setCounted(Counted counted) {
+            this.counted = counted;
+        }
+
+        public Counted getCounted() {
+            return counted;
+        }
+    }
+
+    public abstract static class Widget implements Describable<Widget> {}
+
+    public static class CountedWidget extends Widget {
+        @DataBoundConstructor
+        public CountedWidget() {}
+
+        @PostConstruct
+        public void init() {
+            Counted.POST_CONSTRUCT_CALLS.incrementAndGet();
+        }
+
+        @TestExtension
+        @Symbol("countedWidget")
+        public static class DescriptorImpl extends Descriptor<Widget> {}
+    }
+
+    public static class WidgetHolder {
+        final Widget widget;
+        final List<Widget> widgets;
+
+        @DataBoundConstructor
+        public WidgetHolder(Widget widget, List<Widget> widgets) {
+            this.widget = widget;
+            this.widgets = widgets;
         }
     }
 
