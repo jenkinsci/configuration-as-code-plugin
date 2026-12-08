@@ -46,6 +46,7 @@ import com.nimbusds.jose.jwk.JWK;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.util.Base64;
 import com.nimbusds.jose.util.Base64URL;
+import com.nimbusds.jose.util.JSONObjectUtils;
 import io.jenkins.plugins.casc.impl.JweEncryptionEngine;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -67,7 +68,9 @@ import java.security.spec.RSAPrivateKeySpec;
 import java.security.spec.RSAPublicKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -377,12 +380,54 @@ class JweEncryptionEngineTest {
     }
 
     @Test
+    void failsWhenCompactJweAuthenticationFails() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+        String ciphertext = encrypt("authentication-failure-secret", keyPair.getPublic(), kid);
+
+        String[] parts = ciphertext.split("\\.");
+        byte[] encryptedPayload = Base64URL.from(parts[3]).decode();
+        encryptedPayload[0] ^= 0x01;
+        parts[3] = Base64URL.encode(encryptedPayload).toString();
+
+        String tamperedJwe = String.join(".", parts);
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(tamperedJwe, null));
+
+        assertTrue(exception.getMessage().contains("JWE decryption failed"));
+    }
+
+    @Test
     void decryptsFlattenedJsonSerialization() throws Exception {
         String secret = "flattened-json-secret";
         String ciphertext = encryptJson(secret, keyPair.getPublic(), computeKeyId(keyPair.getPrivate()), false);
 
         assertTrue(ciphertext.startsWith("{"));
         assertEquals(secret, engine.decrypt(ciphertext, null));
+    }
+
+    @Test
+    void failsWhenJsonJweAuthenticationFails() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+        String ciphertext = encryptJson("authentication-failure-secret", keyPair.getPublic(), kid, false);
+
+        JWEObjectJSON parsed = JWEObjectJSON.parse(ciphertext);
+        byte[] encryptedPayload = parsed.getCipherText().decode();
+        encryptedPayload[0] ^= 0x01;
+
+        JWEObjectJSON tamperedJwe = new JWEObjectJSON(
+                parsed.getHeader(),
+                Base64URL.encode(encryptedPayload),
+                parsed.getIV(),
+                parsed.getAuthTag(),
+                parsed.getRecipients(),
+                parsed.getUnprotectedHeader(),
+                null);
+
+        GeneralSecurityException exception = assertThrows(
+                GeneralSecurityException.class, () -> engine.decrypt(tamperedJwe.serializeFlattened(), null));
+
+        assertTrue(exception.getMessage().contains("JWE decryption failed"));
     }
 
     @Test
@@ -958,6 +1003,52 @@ class JweEncryptionEngineTest {
                 assertThrows(GeneralSecurityException.class, () -> engine.decrypt(ciphertext, null));
 
         assertEquals("JWE key ID contains invalid characters.", exception.getMessage());
+    }
+
+    @Test
+    void rejectsDuplicateProtectedAndRecipientUnprotectedHeaderParameters() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+
+        String compact = encrypt("duplicate-recipient-header-secret", keyPair.getPublic(), kid);
+        JWEObjectJSON parsed = new JWEObjectJSON(JWEObject.parse(compact));
+
+        JWEObjectJSON.Recipient originalRecipient = parsed.getRecipients().get(0);
+
+        List<JWEObjectJSON.Recipient> recipients = List.of(new JWEObjectJSON.Recipient(
+                new UnprotectedHeader.Builder().keyID(kid).build(), originalRecipient.getEncryptedKey()));
+
+        JWEObjectJSON jwe = new JWEObjectJSON(
+                parsed.getHeader(),
+                parsed.getCipherText(),
+                parsed.getIV(),
+                parsed.getAuthTag(),
+                recipients,
+                parsed.getUnprotectedHeader(),
+                null);
+
+        String serialized = jwe.serializeGeneral();
+
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> engine.decrypt(serialized, null));
+
+        assertThat(exception.getMessage(), containsString("Failed to parse JWE payload"));
+    }
+
+    @Test
+    void rejectsMissingProtectedHeaderInJsonSerialization() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+        String compact = encrypt("missing-protected-header-secret", keyPair.getPublic(), kid);
+        JWEObjectJSON parsed = new JWEObjectJSON(JWEObject.parse(compact));
+
+        Map<String, Object> json = new HashMap<>(parsed.toFlattenedJSONObject());
+        json.remove("protected");
+        json.put("unprotected", Map.of("kid", kid));
+        String serialized = JSONObjectUtils.toJSONString(json);
+
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> engine.decrypt(serialized, null));
+
+        assertThat(exception.getMessage(), containsString("Failed to parse JWE payload"));
     }
 
     @ParameterizedTest
