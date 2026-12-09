@@ -27,6 +27,8 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import jenkins.model.Jenkins;
@@ -167,7 +169,9 @@ public class DataBoundConfigurator<T> extends BaseConfigurator<T> {
 
                         final Collection<Object> collection;
 
-                        if (Set.class.isAssignableFrom(t)) {
+                        if (SortedSet.class.isAssignableFrom(t)) {
+                            collection = new TreeSet<>();
+                        } else if (Set.class.isAssignableFrom(t)) {
                             collection = new HashSet<>();
                         } else {
                             collection = new ArrayList<>();
