@@ -39,6 +39,8 @@ import java.io.StringWriter;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -135,6 +137,21 @@ class DataBoundConfiguratorTest {
         assertTrue(strings.contains("foo"));
         assertTrue(strings.contains("bar"));
         assertFalse(strings.contains("baz"));
+    }
+
+    @Test
+    void configureWithSortedSet() throws Exception {
+        Mapping config = new Mapping();
+        Sequence sequence = new Sequence();
+        sequence.add(new Scalar("foo"));
+        sequence.add(new Scalar("bar"));
+        config.put("strings", sequence);
+        ConfiguratorRegistry registry = ConfiguratorRegistry.get();
+        final SortedBar configured = (SortedBar)
+                registry.lookupOrFail(SortedBar.class).configure(config, new ConfigurationContext(registry));
+        SortedSet<String> strings = configured.getStrings();
+        assertInstanceOf(TreeSet.class, strings);
+        assertEquals(List.of("bar", "foo"), List.copyOf(strings));
     }
 
     @Test
@@ -587,6 +604,19 @@ class DataBoundConfiguratorTest {
         }
 
         public Set<String> getStrings() {
+            return strings;
+        }
+    }
+
+    public static class SortedBar {
+        final SortedSet<String> strings;
+
+        @DataBoundConstructor
+        public SortedBar(SortedSet<String> strings) {
+            this.strings = strings;
+        }
+
+        public SortedSet<String> getStrings() {
             return strings;
         }
     }
