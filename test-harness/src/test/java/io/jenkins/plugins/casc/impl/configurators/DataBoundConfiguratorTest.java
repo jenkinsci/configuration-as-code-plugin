@@ -391,7 +391,9 @@ class DataBoundConfiguratorTest {
         Mapping config = new Mapping();
         config.put("counted", new Mapping());
         ConfiguratorRegistry registry = ConfiguratorRegistry.get();
-        registry.lookupOrFail(CountedHolder.class).check(config, new ConfigurationContext(registry));
+        final CountedHolder holder = (CountedHolder)
+                registry.lookupOrFail(CountedHolder.class).check(config, new ConfigurationContext(registry));
+        assertNull(holder.getCounted());
         assertEquals(0, Counted.POST_CONSTRUCT_CALLS.get());
     }
 
