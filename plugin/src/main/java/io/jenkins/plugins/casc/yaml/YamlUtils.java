@@ -38,6 +38,11 @@ public final class YamlUtils {
     public static Node merge(List<YamlSource> sources, ConfigurationContext context) throws ConfiguratorException {
         Node root = null;
         MergeStrategy mergeStrategy = MergeStrategyFactory.getMergeStrategyOrDefault(context.getMergeStrategy());
+        if (mergeStrategy == null) {
+            throw new ConfiguratorException(String.format(
+                    "Unknown merge strategy '%s'. Supported merge strategies: %s",
+                    context.getMergeStrategy(), String.join(", ", MergeStrategyFactory.getMergeStrategyNames())));
+        }
         for (YamlSource<?> source : sources) {
             try (Reader reader = reader(source)) {
                 final Node node = read(source, reader, context);
