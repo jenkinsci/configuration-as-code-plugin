@@ -35,6 +35,27 @@ public class DefaultHttpFetcherTest {
         assertFalse(fetcher.supports(null));
     }
 
+    @Test
+    public void testSupportsUppercaseScheme() {
+        assertTrue(fetcher.supports("HTTP://example.com/casc.yaml"));
+        assertTrue(fetcher.supports("HTTPS://github.com/org/repo/jenkins.yml"));
+        assertTrue(fetcher.supports("Https://github.com/org/repo/jenkins.yml"));
+        assertFalse(fetcher.supports("HTTP:/example.com/casc.yaml"));
+        assertFalse(fetcher.supports("HTTPX://example.com/casc.yaml"));
+    }
+
+    @Test
+    public void testHttpFetchWithUppercaseScheme() throws Exception {
+        stubFor(get(urlEqualTo("/casc.yaml"))
+                .willReturn(aResponse().withStatus(200).withBody("jenkins:\n  systemMessage: 'Hello HTTP'")));
+
+        String targetUrl = wireMockRule.baseUrl().replaceFirst("^http://", "HTTP://") + "/casc.yaml";
+        FetchResult result = fetcher.fetch(targetUrl, null);
+
+        assertEquals(1, result.items().size());
+        assertEquals("casc.yaml", result.items().get(0).relativePath());
+    }
+
     @Test(expected = IOException.class)
     public void testFetchThrowsOnInvalidUrl() throws Exception {
         fetcher.fetch("http://example.com/invalid path with spaces", null);

@@ -19,7 +19,13 @@ public class DefaultHttpFetcher implements CasCConfigFetcher {
 
     @Override
     public boolean supports(String location) {
-        return location != null && (location.startsWith("http://") || location.startsWith("https://"));
+        // URL schemes are case-insensitive (RFC 3986 section 3.1), so HTTP:// and HTTPS:// are valid too
+        return location != null
+                && (startsWithIgnoreCase(location, "http://") || startsWithIgnoreCase(location, "https://"));
+    }
+
+    private static boolean startsWithIgnoreCase(String location, String prefix) {
+        return location.regionMatches(true, 0, prefix, 0, prefix.length());
     }
 
     @Override
