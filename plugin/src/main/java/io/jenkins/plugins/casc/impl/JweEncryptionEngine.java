@@ -12,6 +12,7 @@ import com.nimbusds.jose.JWEObject;
 import com.nimbusds.jose.JWEObjectJSON;
 import com.nimbusds.jose.UnprotectedHeader;
 import com.nimbusds.jose.crypto.RSADecrypter;
+import com.nimbusds.jose.util.JSONObjectUtils;
 import hudson.Extension;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.encryption.DecryptionEngine;
@@ -145,7 +146,8 @@ public class JweEncryptionEngine extends DecryptionEngine {
     private String decryptJsonSerialization(String encryptedData, ConfigurationContext context)
             throws GeneralSecurityException {
         try {
-            JWEObjectJSON jweObject = JWEObjectJSON.parse(encryptedData);
+            Map<String, Object> jsonObject = JSONObjectUtils.parse(encryptedData);
+            JWEObjectJSON jweObject = JWEObjectJSON.parse(jsonObject);
             JWEHeader protectedHeader = jweObject.getHeader();
             String headerKid = validateHeaderAndGetKid(protectedHeader);
 
@@ -154,10 +156,15 @@ public class JweEncryptionEngine extends DecryptionEngine {
                 throw new GeneralSecurityException("JWE JSON Serialization must contain exactly one recipient.");
             }
 
+            Map<String, Object> flattenedHeaderJson = JSONObjectUtils.getJSONObject(jsonObject, "header");
+            UnprotectedHeader flattenedHeader =
+                    flattenedHeaderJson == null ? null : UnprotectedHeader.parse(flattenedHeaderJson);
+
             validateUnprotectedHeaders(
                     protectedHeader.getIncludedParams(),
                     jweObject.getUnprotectedHeader(),
-                    recipients.get(0).getUnprotectedHeader());
+                    recipients.get(0).getUnprotectedHeader(),
+                    flattenedHeader);
 
             PrivateKey privateKey = resolvePrivateKey(headerKid, context);
 
@@ -193,14 +200,12 @@ public class JweEncryptionEngine extends DecryptionEngine {
         return privateKey;
     }
 
-    private void validateUnprotectedHeaders(
-            Set<String> protectedParams,
-            UnprotectedHeader sharedUnprotectedHeader,
-            UnprotectedHeader recipientUnprotectedHeader)
+    private void validateUnprotectedHeaders(Set<String> protectedParams, UnprotectedHeader... unprotectedHeaders)
             throws GeneralSecurityException {
         Set<String> seenParams = new HashSet<>(protectedParams);
-        validateUnprotectedHeader(sharedUnprotectedHeader, seenParams);
-        validateUnprotectedHeader(recipientUnprotectedHeader, seenParams);
+        for (UnprotectedHeader unprotectedHeader : unprotectedHeaders) {
+            validateUnprotectedHeader(unprotectedHeader, seenParams);
+        }
     }
 
     private void validateUnprotectedHeader(UnprotectedHeader unprotectedHeader, Set<String> seenParams)

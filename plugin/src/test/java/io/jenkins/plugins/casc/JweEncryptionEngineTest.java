@@ -1051,6 +1051,102 @@ class JweEncryptionEngineTest {
         assertThat(exception.getMessage(), containsString("Failed to parse JWE payload"));
     }
 
+    @Test
+    void rejectsUnsupportedTopLevelHeaderInFlattenedJsonSerialization() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+        String compact = encrypt("flattened-unsupported-header-secret", keyPair.getPublic(), kid);
+        JWEObjectJSON parsed = new JWEObjectJSON(JWEObject.parse(compact));
+
+        Map<String, Object> json = new HashMap<>(parsed.toFlattenedJSONObject());
+        json.put("header", Map.of("jku", "https://example.com/jwks.json"));
+        String serialized = JSONObjectUtils.toJSONString(json);
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(serialized, null));
+
+        assertEquals(
+                "JWE unprotected header contains unsupported parameter 'jku'. "
+                        + "Allowed parameters are alg, enc, kid, typ, and cty.",
+                exception.getMessage());
+    }
+
+    @Test
+    void rejectsDuplicateProtectedAndTopLevelHeaderInFlattenedJsonSerialization() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+        String compact = encrypt("flattened-duplicate-protected-header-secret", keyPair.getPublic(), kid);
+        JWEObjectJSON parsed = new JWEObjectJSON(JWEObject.parse(compact));
+
+        Map<String, Object> json = new HashMap<>(parsed.toFlattenedJSONObject());
+        json.put("header", Map.of("kid", kid));
+        String serialized = JSONObjectUtils.toJSONString(json);
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(serialized, null));
+
+        assertEquals("JWE unprotected header contains conflicting parameter 'kid'.", exception.getMessage());
+    }
+
+    @Test
+    void rejectsDuplicateSharedUnprotectedAndTopLevelHeaderInFlattenedJsonSerialization() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+        String compact = encrypt("flattened-duplicate-unprotected-header-secret", keyPair.getPublic(), kid);
+        JWEObjectJSON parsed = new JWEObjectJSON(JWEObject.parse(compact));
+
+        Map<String, Object> json = new HashMap<>(parsed.toFlattenedJSONObject());
+        json.put("unprotected", Map.of("typ", "JWT"));
+        json.put("header", Map.of("typ", "JWT"));
+        String serialized = JSONObjectUtils.toJSONString(json);
+
+        GeneralSecurityException exception =
+                assertThrows(GeneralSecurityException.class, () -> engine.decrypt(serialized, null));
+
+        assertEquals("JWE unprotected header contains conflicting parameter 'typ'.", exception.getMessage());
+    }
+
+    @Test
+    void decryptsFlattenedJsonSerializationWithAllowedTopLevelHeader() throws Exception {
+        String secret = "flattened-allowed-header-secret";
+        String kid = computeKeyId(keyPair.getPrivate());
+        String compact = encrypt(secret, keyPair.getPublic(), kid);
+        JWEObjectJSON parsed = new JWEObjectJSON(JWEObject.parse(compact));
+
+        Map<String, Object> json = new HashMap<>(parsed.toFlattenedJSONObject());
+        json.put("header", Map.of("typ", "JWT"));
+        String serialized = JSONObjectUtils.toJSONString(json);
+
+        assertEquals(secret, engine.decrypt(serialized, null));
+    }
+
+    @Test
+    void rejectsNonObjectTopLevelHeaderInFlattenedJsonSerialization() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+        String compact = encrypt("flattened-non-object-header-secret", keyPair.getPublic(), kid);
+        JWEObjectJSON parsed = new JWEObjectJSON(JWEObject.parse(compact));
+
+        Map<String, Object> json = new HashMap<>(parsed.toFlattenedJSONObject());
+        json.put("header", "not-an-object");
+        String serialized = JSONObjectUtils.toJSONString(json);
+
+        IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> engine.decrypt(serialized, null));
+
+        assertThat(exception.getMessage(), containsString("Failed to parse JWE payload"));
+    }
+
+    @Test
+    void decryptsFlattenedJsonSerializationWithEmptyTopLevelHeader() throws Exception {
+        String kid = computeKeyId(keyPair.getPrivate());
+        String compact = encrypt("flattened-empty-header-secret", keyPair.getPublic(), kid);
+        JWEObjectJSON parsed = new JWEObjectJSON(JWEObject.parse(compact));
+
+        Map<String, Object> json = new HashMap<>(parsed.toFlattenedJSONObject());
+        json.put("header", Map.of());
+
+        String serialized = JSONObjectUtils.toJSONString(json);
+
+        assertEquals("flattened-empty-header-secret", engine.decrypt(serialized, null));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {" ", "\t", "\r", "\n"})
     void rejectsJweContainingWhitespace(String whitespace) throws Exception {
