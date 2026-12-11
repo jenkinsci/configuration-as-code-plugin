@@ -137,8 +137,9 @@ public class HeteroDescribableConfigurator<T extends Describable<T>> implements 
      */
     public Map<String, Class<T>> getImplementorsBySymbol() {
         Map<String, Class<T>> implementors = new LinkedHashMap<>(getImplementors());
-        getDescriptors().forEach(descriptor -> getSymbols(descriptor)
-                .forEach(symbol -> implementors.putIfAbsent(symbol, descriptorClass(descriptor))));
+        getDescriptors()
+                .forEach(descriptor -> getSymbols(descriptor)
+                        .forEach(symbol -> implementors.putIfAbsent(symbol, descriptorClass(descriptor))));
         return implementors;
     }
 

@@ -286,8 +286,9 @@ class JweYamlConfigurationIntegrationTest {
                       unknownNestedAttr: rejected
                 """.formatted(yamlPath(fixture.keyFile));
         Path strictFile = writeYaml("strict-unknown.yaml", strictYaml);
-        assertThrows(UnknownAttributesException.class, () -> get().configure(
-                        strictFile.toUri().toString()));
+        assertThrows(
+                UnknownAttributesException.class,
+                () -> get().configure(strictFile.toUri().toString()));
     }
 
     @Test
@@ -369,8 +370,9 @@ class JweYamlConfigurationIntegrationTest {
         environmentVariables.set(KEY_ENV, null);
         Path noDecryptionYaml = writeYaml(
                 "missing-decryption.yaml", "jenkins:\n  systemMessage: \"${decrypt:jwe:" + ciphertext + "}\"\n");
-        ConfiguratorException noSourceEx = assertThrows(ConfiguratorException.class, () -> get().configure(
-                        noDecryptionYaml.toUri().toString()));
+        ConfiguratorException noSourceEx = assertThrows(
+                ConfiguratorException.class,
+                () -> get().configure(noDecryptionYaml.toUri().toString()));
         assertTrue(
                 hasMessageInCauseChain(noSourceEx, "not configured"),
                 "Missing decryption key source should preserve clear configuration cause");
@@ -424,8 +426,9 @@ class JweYamlConfigurationIntegrationTest {
         Path noKeyYaml = writeYaml(
                 "no-decryption-followup.yaml",
                 "jenkins:\n  systemMessage: \"${decrypt:jwe:" + firstCiphertext + "}\"\n");
-        assertThrows(ConfiguratorException.class, () -> get().configure(
-                        noKeyYaml.toUri().toString()));
+        assertThrows(
+                ConfiguratorException.class,
+                () -> get().configure(noKeyYaml.toUri().toString()));
 
         ConfigurationContext ctx1 = new ConfigurationContext(ConfiguratorRegistry.get());
         ctx1.getDecryption().setJwe(new ConfigurationContext.JweConfiguration(firstFixture.keyFile.toString()));
@@ -440,10 +443,12 @@ class JweYamlConfigurationIntegrationTest {
         assertThat(interpolated1.asScalar().getValue(), equalTo("first-secret"));
         assertThat(interpolated2.asScalar().getValue(), equalTo("second-secret"));
 
-        assertThrows(IllegalStateException.class, () -> ctx1.getSecretSourceResolver()
-                .resolve("${decrypt:jwe:" + secondCiphertext + "}"));
-        assertThrows(IllegalStateException.class, () -> ctx2.getSecretSourceResolver()
-                .resolve("${decrypt:jwe:" + firstCiphertext + "}"));
+        assertThrows(
+                IllegalStateException.class,
+                () -> ctx1.getSecretSourceResolver().resolve("${decrypt:jwe:" + secondCiphertext + "}"));
+        assertThrows(
+                IllegalStateException.class,
+                () -> ctx2.getSecretSourceResolver().resolve("${decrypt:jwe:" + firstCiphertext + "}"));
         assertThrows(
                 IllegalStateException.class,
                 () -> unconfiguredCtx.getSecretSourceResolver().resolve("${decrypt:jwe:" + firstCiphertext + "}"));
@@ -654,8 +659,9 @@ class JweYamlConfigurationIntegrationTest {
                   unknownNestedAttr: rejected
             """.formatted(yamlPath(fixture.keyFile)));
 
-        assertThrows(UnknownAttributesException.class, () -> get().configure(
-                        config.toUri().toString()));
+        assertThrows(
+                UnknownAttributesException.class,
+                () -> get().configure(config.toUri().toString()));
     }
 
     @Test
