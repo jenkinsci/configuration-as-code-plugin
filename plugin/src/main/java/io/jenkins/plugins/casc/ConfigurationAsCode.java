@@ -162,10 +162,9 @@ public class ConfigurationAsCode extends ManagementLink {
         return Category.CONFIGURATION;
     }
 
-    @NonNull
     @Override
-    public Permission getRequiredPermission() {
-        return Jenkins.READ;
+    public boolean hasRequiredPermission() {
+        return Jenkins.get().hasAnyPermission(Jenkins.SYSTEM_READ, Jenkins.MANAGE);
     }
 
     public Date getLastTimeLoaded() {
