@@ -1,4 +1,4 @@
 jenkins:
-  crumbIssuer:
-    standard:
-      excludeClientIPFromCrumb: false
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
