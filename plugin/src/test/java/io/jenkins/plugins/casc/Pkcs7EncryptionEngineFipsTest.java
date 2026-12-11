@@ -66,8 +66,9 @@ class Pkcs7EncryptionEngineFipsTest {
             Path keyFile = configurePrivateKey(keyPair.getPrivate());
 
             try {
-                GeneralSecurityException exception =
-                        assertThrows(GeneralSecurityException.class, () -> new Pkcs7EncryptionEngine()
+                GeneralSecurityException exception = assertThrows(
+                        GeneralSecurityException.class,
+                        () -> new Pkcs7EncryptionEngine()
                                 .decrypt(encryptCms(SECRET.getBytes(UTF_8), keyPair.getPublic()), null));
 
                 assertThat(
