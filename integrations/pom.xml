@@ -128,6 +128,13 @@
       <artifactId>artifactory</artifactId>
       <version>4.0.8</version>
       <scope>test</scope>
+      <exclusions>
+        <!-- build-info-* libraries pull in an outdated version that breaks jackson-databind from jackson2-api -->
+        <exclusion>
+          <groupId>com.fasterxml.jackson.core</groupId>
+          <artifactId>jackson-annotations</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
