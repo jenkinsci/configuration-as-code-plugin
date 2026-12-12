@@ -15,13 +15,17 @@ jenkins:
           groupSearchFilter: "(&(cn={0})(objectclass=group))"
           groupMembershipStrategy:
             fromGroupSearch:
-              filter: "(&(objectClass=group)(|(cn=GROUP_1)(cn=GROUP_2)))"
+              filter: "(&(objectClass=group)(member={0})(|(cn=GROUP_1)(cn=GROUP_2)))"
       cache:
         size: 100
         ttl: 10
       userIdStrategy: CaseInsensitive
       groupIdStrategy: CaseSensitive
 ```
+
+The `fromGroupSearch` filter must match only the groups the user belongs to. `{0}` is replaced with the user's DN and
+`{1}` with the username. Without a membership clause such as `(member={0})`, every user gets every group the filter
+matches.
 
 ## implementation note
 
