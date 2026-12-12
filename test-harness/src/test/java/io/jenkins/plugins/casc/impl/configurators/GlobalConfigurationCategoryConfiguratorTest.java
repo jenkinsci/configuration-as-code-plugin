@@ -41,10 +41,8 @@ public class GlobalConfigurationCategoryConfiguratorTest {
 
         configureWithYaml(yaml);
 
-        // The known global configuration must still be applied.
         assertEquals(url, JenkinsLocationConfiguration.get().getUrl());
 
-        // The unavailable configuration must be reported.
         List<ObsoleteConfigurationMonitor.Error> errors =
                 ObsoleteConfigurationMonitor.get().getErrors();
 
@@ -126,8 +124,6 @@ public class GlobalConfigurationCategoryConfiguratorTest {
 
         configureWithYaml(yaml);
 
-        // The same warning can be generated during validation and application,
-        // but the monitor should contain only one entry.
         assertEquals(1, ObsoleteConfigurationMonitor.get().getErrors().size());
     }
 
