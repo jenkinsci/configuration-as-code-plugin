@@ -4,28 +4,31 @@ import static io.jenkins.plugins.casc.ConfigurationAsCode.get;
 import static java.nio.file.Files.createTempFile;
 import static java.nio.file.Files.deleteIfExists;
 import static java.nio.file.Files.writeString;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertThrows;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import hudson.Extension;
 import io.jenkins.plugins.casc.ObsoleteConfigurationMonitor;
 import io.jenkins.plugins.casc.UnknownAttributesException;
+import io.jenkins.plugins.casc.misc.JenkinsConfiguredWithCodeRule;
+import io.jenkins.plugins.casc.misc.junit.jupiter.WithJenkinsConfiguredWithCode;
 import java.nio.file.Path;
 import java.util.List;
+import jenkins.model.GlobalConfiguration;
 import jenkins.model.JenkinsLocationConfiguration;
-import org.junit.Rule;
-import org.junit.Test;
-import org.jvnet.hudson.test.JenkinsRule;
+import org.jenkinsci.Symbol;
+import org.junit.jupiter.api.Test;
+import org.kohsuke.stapler.DataBoundSetter;
 
+@WithJenkinsConfiguredWithCode
 public class GlobalConfigurationCategoryConfiguratorTest {
 
-    @Rule
-    public JenkinsRule j = new JenkinsRule();
-
     @Test
-    public void shouldSkipUnknownGlobalConfigurationAndReportWarning() throws Exception {
+    @SuppressWarnings("unused")
+    public void shouldSkipUnknownGlobalConfigurationAndReportWarning(JenkinsConfiguredWithCodeRule j) throws Exception {
         String url = "https://jenkins.example.test/";
 
         String yaml = """
@@ -53,7 +56,8 @@ public class GlobalConfigurationCategoryConfiguratorTest {
     }
 
     @Test
-    public void shouldRejectUnknownGlobalConfigurationWhenUnknownRejectEnabled() {
+    @SuppressWarnings("unused")
+    public void shouldRejectUnknownGlobalConfigurationWhenUnknownRejectEnabled(JenkinsConfiguredWithCodeRule j) {
         String yaml = """
                 configuration-as-code:
                   unknown: reject
@@ -70,7 +74,8 @@ public class GlobalConfigurationCategoryConfiguratorTest {
     }
 
     @Test
-    public void shouldStillRejectInvalidNestedAttributesOfKnownConfiguration() {
+    @SuppressWarnings("unused")
+    public void shouldStillRejectInvalidNestedAttributesOfKnownConfiguration(JenkinsConfiguredWithCodeRule j) {
         String yaml = """
                 configuration-as-code:
                   unknown: reject
@@ -87,7 +92,8 @@ public class GlobalConfigurationCategoryConfiguratorTest {
     }
 
     @Test
-    public void shouldReportMultipleUnknownGlobalConfigurations() throws Exception {
+    @SuppressWarnings("unused")
+    public void shouldReportMultipleUnknownGlobalConfigurations(JenkinsConfiguredWithCodeRule j) throws Exception {
         String yaml = """
                 configuration-as-code:
                   unknown: warn
@@ -112,7 +118,9 @@ public class GlobalConfigurationCategoryConfiguratorTest {
     }
 
     @Test
-    public void shouldDeduplicateWarningsDuringValidationAndApplication() throws Exception {
+    @SuppressWarnings("unused")
+    public void shouldDeduplicateWarningsDuringValidationAndApplication(JenkinsConfiguredWithCodeRule j)
+            throws Exception {
         String yaml = """
                 configuration-as-code:
                   unknown: warn
@@ -128,7 +136,50 @@ public class GlobalConfigurationCategoryConfiguratorTest {
     }
 
     @Test
-    public void shouldClearPreviousWarningsOnNextConfiguration() throws Exception {
+    @SuppressWarnings("unused")
+    public void shouldAcceptSecondarySymbolAsKnownConfigurationName(JenkinsConfiguredWithCodeRule j) throws Exception {
+        String yaml = """
+            configuration-as-code:
+              unknown: warn
+
+            unclassified:
+              aliasGlobalSecondary:
+                value: configured-through-alias
+            """;
+
+        configureWithYaml(yaml);
+
+        assertEquals("configured-through-alias", AliasGlobalConfiguration.get().getValue());
+
+        List<ObsoleteConfigurationMonitor.Error> errors =
+                ObsoleteConfigurationMonitor.get().getErrors();
+        assertEquals(1, errors.size());
+        assertTrue(errors.getFirst().message.contains("is an obsolete attribute name"));
+        assertFalse(errors.getFirst().message.contains("Skipping stale configuration"));
+    }
+
+    @Test
+    @SuppressWarnings("unused")
+    public void shouldMatchKnownConfigurationNameCaseInsensitively(JenkinsConfiguredWithCodeRule j) throws Exception {
+        String yaml = """
+                configuration-as-code:
+                  unknown: warn
+
+                unclassified:
+                  ALIASGLOBALPRIMARY:
+                    value: configured-with-different-case
+                """;
+
+        configureWithYaml(yaml);
+
+        assertEquals(
+                "configured-with-different-case", AliasGlobalConfiguration.get().getValue());
+        assertTrue(ObsoleteConfigurationMonitor.get().getErrors().isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unused")
+    public void shouldClearPreviousWarningsOnNextConfiguration(JenkinsConfiguredWithCodeRule j) throws Exception {
         String yamlWithUnknownConfiguration = """
                 configuration-as-code:
                   unknown: warn
@@ -160,6 +211,25 @@ public class GlobalConfigurationCategoryConfiguratorTest {
             get().configure(yamlFile.toUri().toString());
         } finally {
             deleteIfExists(yamlFile);
+        }
+    }
+
+    @Extension
+    @Symbol({"aliasGlobalPrimary", "aliasGlobalSecondary", "aliasGlobalTertiary"})
+    public static class AliasGlobalConfiguration extends GlobalConfiguration {
+        private String value;
+
+        public static AliasGlobalConfiguration get() {
+            return all().get(AliasGlobalConfiguration.class);
+        }
+
+        public String getValue() {
+            return value;
+        }
+
+        @DataBoundSetter
+        public void setValue(String value) {
+            this.value = value;
         }
     }
 }
