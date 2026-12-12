@@ -3,7 +3,6 @@ package io.jenkins.plugins.casc;
 import static com.nimbusds.jose.EncryptionMethod.A256GCM;
 import static com.nimbusds.jose.JWEAlgorithm.RSA_OAEP_256;
 import static io.jenkins.plugins.casc.ConfigurationAsCode.get;
-import static io.jenkins.plugins.casc.core.CNodeInterpolator.interpolate;
 import static io.jenkins.plugins.casc.impl.JweEncryptionEngine.KEY_ENV;
 import static io.jenkins.plugins.casc.impl.JweEncryptionEngine.KEY_PROP;
 import static java.lang.System.clearProperty;
@@ -34,9 +33,8 @@ import com.nimbusds.jose.JWEObject;
 import com.nimbusds.jose.Payload;
 import com.nimbusds.jose.crypto.RSAEncrypter;
 import hudson.ProxyConfiguration;
+import hudson.model.FreeStyleProject;
 import hudson.util.Secret;
-import io.jenkins.plugins.casc.model.CNode;
-import io.jenkins.plugins.casc.model.Scalar;
 import io.jenkins.plugins.casc.model.Source;
 import io.jenkins.plugins.casc.yaml.YamlSource;
 import java.io.ByteArrayOutputStream;
@@ -438,10 +436,12 @@ class JweYamlConfigurationIntegrationTest {
 
         ConfigurationContext unconfiguredCtx = new ConfigurationContext(ConfiguratorRegistry.get());
 
-        CNode interpolated1 = interpolate(new Scalar("${decrypt:jwe:" + firstCiphertext + "}"), ctx1);
-        CNode interpolated2 = interpolate(new Scalar("${decrypt:jwe:" + secondCiphertext + "}"), ctx2);
-        assertThat(interpolated1.asScalar().getValue(), equalTo("first-secret"));
-        assertThat(interpolated2.asScalar().getValue(), equalTo("second-secret"));
+        assertThat(
+                ctx1.getSecretSourceResolver().resolve("${decrypt:jwe:" + firstCiphertext + "}"),
+                equalTo("first-secret"));
+        assertThat(
+                ctx2.getSecretSourceResolver().resolve("${decrypt:jwe:" + secondCiphertext + "}"),
+                equalTo("second-secret"));
 
         assertThrows(
                 IllegalStateException.class,
@@ -762,6 +762,43 @@ class JweYamlConfigurationIntegrationTest {
         } finally {
             SYSTEM_READ.setEnabled(systemReadWasEnabled);
         }
+    }
+
+    @Test
+    void itemsDoNotReResolveDecryptedPlaintext(JenkinsRule j) throws Exception {
+        RsaFixture fixture = new RsaFixture(tempDir, "items.pem");
+        Path canary = writeYaml("canary.txt", "canary-file-content");
+        String lookup = "${file:" + yamlPath(canary) + "}";
+        String ciphertext = fixture.encrypt(lookup);
+
+        String yaml = """
+                configuration-as-code:
+                  decryption:
+                    jwe:
+                      keyFile: "%s"
+                jenkins:
+                  systemMessage: "${decrypt:jwe:%s}"
+                items:
+                  - freestyle:
+                      name: "decrypted-lookup"
+                      description: "${decrypt:jwe:%s}"
+                  - freestyle:
+                      name: "decrypted-secret"
+                      description: "${decrypt:jwe:%s}"
+                """.formatted(yamlPath(fixture.keyFile), ciphertext, ciphertext, fixture.encrypt("plain-secret"));
+        get().configure(writeYaml("items.yaml", yaml).toUri().toString());
+
+        assertThat(j.jenkins.getSystemMessage(), equalTo(lookup));
+        assertThat(
+                j.jenkins
+                        .getItemByFullName("decrypted-lookup", FreeStyleProject.class)
+                        .getDescription(),
+                equalTo(lookup));
+        assertThat(
+                j.jenkins
+                        .getItemByFullName("decrypted-secret", FreeStyleProject.class)
+                        .getDescription(),
+                equalTo("plain-secret"));
     }
 
     private void configureWithMessage(Path yamlKeyFile, String systemMessageValue) throws Exception {
