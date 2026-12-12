@@ -3,6 +3,7 @@ package io.jenkins.plugins.casc.core;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -41,6 +42,27 @@ public class FreestyleItemConfiguratorTest {
         assertNotNull("Freestyle job should have been created by JCasC", job);
         assertEquals("My Freestyle Job", job.getDisplayName());
         assertEquals("Configured via JCasC", job.getDescription());
+    }
+
+    @Test
+    public void shouldResolveVariablesOnceAndKeepEscapedVariablesLiteral() throws Exception {
+        FreeStyleProject unmanaged = j.jenkins.createProject(FreeStyleProject.class, "unmanaged-job");
+        try (ItemsRootConfiguratorTest.ScopedSystemProperty strategy =
+                        new ItemsRootConfiguratorTest.ScopedSystemProperty("ITEMS_STRATEGY", "delete-all");
+                ItemsRootConfiguratorTest.ScopedSystemProperty name =
+                        new ItemsRootConfiguratorTest.ScopedSystemProperty("ITEMS_JOB_NAME", "variable-job");
+                ItemsRootConfiguratorTest.ScopedSystemProperty displayName =
+                        new ItemsRootConfiguratorTest.ScopedSystemProperty("ITEMS_DISPLAY_NAME", "Variable Job")) {
+            ConfigurationAsCode.get()
+                    .configure(Objects.requireNonNull(getClass().getResource("freestyle-job-variables.yaml"))
+                            .toExternalForm());
+        }
+
+        assertNull("actionOnUndeclaredItems should resolve to delete-all", j.jenkins.getItem(unmanaged.getName()));
+        FreeStyleProject job = (FreeStyleProject) Jenkins.get().getItem("variable-job");
+        assertNotNull("The item name should be resolved", job);
+        assertEquals("Variable Job", job.getDisplayName());
+        assertEquals("An escaped variable must stay literal", "${ITEMS_DISPLAY_NAME}", job.getDescription());
     }
 
     @Test

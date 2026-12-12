@@ -1,0 +1,7 @@
+items:
+  actionOnUndeclaredItems: "${ITEMS_STRATEGY}"
+  items:
+    - freestyle:
+        name: "${ITEMS_JOB_NAME}"
+        displayName: "${ITEMS_DISPLAY_NAME}"
+        description: "^${ITEMS_DISPLAY_NAME}"

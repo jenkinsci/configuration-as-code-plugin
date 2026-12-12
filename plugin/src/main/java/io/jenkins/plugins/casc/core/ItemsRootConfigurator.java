@@ -57,16 +57,15 @@ public class ItemsRootConfigurator extends BaseConfigurator<ItemsRootConfigurato
     @Override
     @NonNull
     public ItemsRootConfigurator configure(CNode config, ConfigurationContext context) throws ConfiguratorException {
-        CNode interpolatedConfig = CNodeInterpolator.interpolate(config, context);
-        doCheck(interpolatedConfig);
+        doCheck(config, context);
         Jenkins jenkins = Jenkins.get();
 
         ItemRemoveStrategy actionOnUndeclaredItems = KEEP;
-        CNode itemsSequence = interpolatedConfig;
+        CNode itemsSequence = config;
 
-        if (interpolatedConfig instanceof Mapping) {
-            Mapping mapping = interpolatedConfig.asMapping();
-            actionOnUndeclaredItems = parseActionOnUndeclaredItems(mapping);
+        if (config instanceof Mapping) {
+            Mapping mapping = config.asMapping();
+            actionOnUndeclaredItems = parseActionOnUndeclaredItems(mapping, context);
             itemsSequence = mapping.containsKey("items") ? mapping.get("items") : new Sequence();
         }
 
@@ -77,9 +76,10 @@ public class ItemsRootConfigurator extends BaseConfigurator<ItemsRootConfigurato
                 Mapping itemMapping = itemNode.asMapping();
                 Entry<String, CNode> entry = itemMapping.entrySet().iterator().next();
                 String type = entry.getKey();
-                Mapping properties = entry.getValue().asMapping();
+                Mapping properties = entry.getValue().asMapping().clone();
 
-                String name = properties.getScalarValue("name");
+                // The name is passed separately, so take it out of the properties the item configurator sees.
+                String name = resolve(properties.remove("name"), context);
                 configuredItemNames.add(name);
 
                 ItemConfigurator<?> configurator = findConfigurator(type);
@@ -87,6 +87,9 @@ public class ItemsRootConfigurator extends BaseConfigurator<ItemsRootConfigurato
                     throw new ConfiguratorException("No ItemConfigurator found for type: " + type);
                 }
 
+                // Pass the properties as written: the item configurator resolves each value itself, exactly once.
+                // Resolving them here as well would re-interpret resolved values, such as decrypted secrets,
+                // as new variable expressions, and would undo ^${...} escaping.
                 TopLevelItem configuredItem = configurator.configure(name, properties, context);
 
                 File cascMarker = new File(configuredItem.getRootDir(), ".casc-managed");
@@ -147,16 +150,15 @@ public class ItemsRootConfigurator extends BaseConfigurator<ItemsRootConfigurato
 
     @Override
     public ItemsRootConfigurator check(CNode config, ConfigurationContext context) throws ConfiguratorException {
-        CNode interpolatedConfig = CNodeInterpolator.interpolate(config, context);
-        doCheck(interpolatedConfig);
+        doCheck(config, context);
         return this;
     }
 
-    private void doCheck(CNode interpolatedConfig) throws ConfiguratorException {
-        CNode itemsSequence = interpolatedConfig;
+    private void doCheck(CNode config, ConfigurationContext context) throws ConfiguratorException {
+        CNode itemsSequence = config;
 
-        if (interpolatedConfig instanceof Mapping) {
-            Mapping mapping = interpolatedConfig.asMapping();
+        if (config instanceof Mapping) {
+            Mapping mapping = config.asMapping();
 
             if (!mapping.containsKey("items") && !mapping.containsKey("actionOnUndeclaredItems")) {
                 throw new ConfiguratorException(
@@ -170,7 +172,7 @@ public class ItemsRootConfigurator extends BaseConfigurator<ItemsRootConfigurato
                 }
             }
 
-            parseActionOnUndeclaredItems(mapping);
+            parseActionOnUndeclaredItems(mapping, context);
             itemsSequence = mapping.containsKey("items") ? mapping.get("items") : new Sequence();
         }
 
@@ -198,7 +200,7 @@ public class ItemsRootConfigurator extends BaseConfigurator<ItemsRootConfigurato
                 throw new ConfiguratorException("Item of type '" + type + "' must have a string 'name' attribute.");
             }
 
-            String name = nameNode.asScalar().getValue();
+            String name = resolve(nameNode, context);
 
             if (name == null || name.trim().isEmpty()) {
                 throw new ConfiguratorException("Item of type '" + type + "' must have a non-empty 'name' attribute.");
@@ -213,13 +215,18 @@ public class ItemsRootConfigurator extends BaseConfigurator<ItemsRootConfigurato
         Jenkins.get();
     }
 
-    private ItemRemoveStrategy parseActionOnUndeclaredItems(Mapping mapping) throws ConfiguratorException {
+    private static String resolve(CNode node, ConfigurationContext context) throws ConfiguratorException {
+        return context.getSecretSourceResolver().resolve(node.asScalar().getValue());
+    }
+
+    private ItemRemoveStrategy parseActionOnUndeclaredItems(Mapping mapping, ConfigurationContext context)
+            throws ConfiguratorException {
         if (!mapping.containsKey("actionOnUndeclaredItems")) {
             return KEEP;
         }
 
         try {
-            return fromString(mapping.get("actionOnUndeclaredItems").asScalar().getValue());
+            return fromString(resolve(mapping.get("actionOnUndeclaredItems"), context));
         } catch (IllegalArgumentException e) {
             throw new ConfiguratorException(e.getMessage());
         }
