@@ -20,6 +20,7 @@
 - [Configuration Validation (check)](./docs/features/configurationCheck.md)
 - [Merge Strategy](./docs/features/mergeStrategy.md)
 - [Triggering Configuration Reload](./docs/features/configurationReload.md)
+- [HTTP API](./docs/features/restApi.md)
 - [Installing plugins](#installing-plugins)
 - [Supported Plugins](#supported-plugins)
 - [Adding JCasC support to a plugin](#adding-jCasC-support-to-a-plugin)
