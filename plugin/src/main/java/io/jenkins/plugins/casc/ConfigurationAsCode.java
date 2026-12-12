@@ -978,13 +978,12 @@ public class ConfigurationAsCode extends ManagementLink {
 
         // Check input before actually applying changes, so we don't let controller in a
         // weird state after some ConfiguratorException has been thrown
-        final Mapping clone = entries.clone();
-        checkWith(clone, context);
-
         final ObsoleteConfigurationMonitor monitor = ObsoleteConfigurationMonitor.get();
         monitor.reset();
         context.clearListeners();
         context.addListener(monitor::record);
+        final Mapping clone = entries.clone();
+        checkWith(clone, context);
         try (ACLContext acl = ACL.as2(ACL.SYSTEM2)) {
             invokeWith(entries, (configurator, config) -> configurator.configure(config, context));
         }
