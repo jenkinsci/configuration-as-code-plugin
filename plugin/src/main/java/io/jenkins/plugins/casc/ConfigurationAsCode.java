@@ -981,10 +981,10 @@ public class ConfigurationAsCode extends ManagementLink {
         context.clearListeners();
         context.addListener((node, message) -> validationWarnings.add(new SimpleImmutableEntry<>(node, message)));
 
-        final Mapping clone = entries.clone();
-        checkWith(clone, context);
         // Check input before actually applying changes, so we don't let controller in a
         // weird state after some ConfiguratorException has been thrown
+        final Mapping clone = entries.clone();
+        checkWith(clone, context);
         final ObsoleteConfigurationMonitor monitor = ObsoleteConfigurationMonitor.get();
         monitor.reset();
         validationWarnings.forEach(warning -> monitor.record(warning.getKey(), warning.getValue()));
