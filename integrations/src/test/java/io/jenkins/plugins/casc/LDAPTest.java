@@ -41,6 +41,6 @@ public class LDAPTest {
         assertEquals("(&(cn={0})(objectclass=group))", configuration.getGroupSearchFilter());
         final FromGroupSearchLDAPGroupMembershipStrategy strategy =
                 ((FromGroupSearchLDAPGroupMembershipStrategy) configuration.getGroupMembershipStrategy());
-        assertEquals("(&(objectClass=group)(|(cn=GROUP_1)(cn=GROUP_2)))", strategy.getFilter());
+        assertEquals("(&(objectClass=group)(member={0})(|(cn=GROUP_1)(cn=GROUP_2)))", strategy.getFilter());
     }
 }
