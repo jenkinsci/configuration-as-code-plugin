@@ -985,6 +985,7 @@ public class ConfigurationAsCode extends ManagementLink {
         // weird state after some ConfiguratorException has been thrown
         final Mapping clone = entries.clone();
         checkWith(clone, context);
+
         final ObsoleteConfigurationMonitor monitor = ObsoleteConfigurationMonitor.get();
         monitor.reset();
         validationWarnings.forEach(warning -> monitor.record(warning.getKey(), warning.getValue()));
