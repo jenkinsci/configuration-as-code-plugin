@@ -203,6 +203,67 @@ public class GlobalConfigurationCategoryConfiguratorTest {
         assertTrue(ObsoleteConfigurationMonitor.get().getErrors().isEmpty());
     }
 
+    @Test
+    @SuppressWarnings("unused")
+    public void shouldPreservePreviousWarningsWhenValidationFails(JenkinsConfiguredWithCodeRule j) throws Exception {
+        String validYaml = """
+            configuration-as-code:
+              unknown: warn
+
+            unclassified:
+              removedPluginConfiguration:
+                enabled: true
+            """;
+
+        configureWithYaml(validYaml);
+
+        List<ObsoleteConfigurationMonitor.Error> previousErrors =
+                ObsoleteConfigurationMonitor.get().getErrors();
+
+        assertEquals(1, previousErrors.size());
+
+        String invalidYaml = """
+            configuration-as-code:
+              unknown: reject
+
+            unclassified:
+              location:
+                unexpectedAttribute: true
+            """;
+
+        assertThrows(UnknownAttributesException.class, () -> configureWithYaml(invalidYaml));
+
+        List<ObsoleteConfigurationMonitor.Error> currentErrors =
+                ObsoleteConfigurationMonitor.get().getErrors();
+
+        assertEquals(1, currentErrors.size());
+        assertEquals(previousErrors.getFirst().message, currentErrors.getFirst().message);
+        assertEquals(previousErrors.getFirst().source, currentErrors.getFirst().source);
+    }
+
+    @Test
+    @SuppressWarnings("unused")
+    public void shouldSkipNullValuedUnknownGlobalConfigurationAndReportWarning(JenkinsConfiguredWithCodeRule j)
+            throws Exception {
+        String yaml = """
+            configuration-as-code:
+              unknown: warn
+
+            unclassified:
+              removedPluginConfiguration: null
+            """;
+
+        configureWithYaml(yaml);
+
+        List<ObsoleteConfigurationMonitor.Error> errors =
+                ObsoleteConfigurationMonitor.get().getErrors();
+
+        assertEquals(1, errors.size());
+        assertTrue(errors.getFirst().message.contains("removedPluginConfiguration"));
+        assertTrue(errors.getFirst().message.contains("unclassified"));
+        assertNotNull(errors.getFirst().source);
+    }
+
     private void configureWithYaml(String yaml) throws Exception {
         Path yamlFile = createTempFile("casc-test", ".yaml");
 

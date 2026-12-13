@@ -100,7 +100,7 @@ public class GlobalConfigurationCategoryConfigurator extends BaseConfigurator<Gl
             for (String key : obsolete) {
                 CNode node = config.remove(key);
                 context.warning(
-                        node,
+                        node != null ? node : config,
                         "Skipping stale configuration '" + key + "' under '" + getName()
                                 + "': its providing plugin/configurator is unavailable. Reinstall the plugin or remove this configuration from your JCasC YAML files.");
             }

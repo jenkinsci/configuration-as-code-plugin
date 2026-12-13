@@ -56,6 +56,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.Paths;
+import java.util.AbstractMap.SimpleImmutableEntry;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -976,14 +977,19 @@ public class ConfigurationAsCode extends ManagementLink {
         // Initialize secret sources
         SecretSource.all().forEach(SecretSource::init);
 
+        List<Map.Entry<CNode, String>> validationWarnings = new ArrayList<>();
+        context.clearListeners();
+        context.addListener((node, message) -> validationWarnings.add(new SimpleImmutableEntry<>(node, message)));
+
+        final Mapping clone = entries.clone();
+        checkWith(clone, context);
         // Check input before actually applying changes, so we don't let controller in a
         // weird state after some ConfiguratorException has been thrown
         final ObsoleteConfigurationMonitor monitor = ObsoleteConfigurationMonitor.get();
         monitor.reset();
+        validationWarnings.forEach(warning -> monitor.record(warning.getKey(), warning.getValue()));
         context.clearListeners();
         context.addListener(monitor::record);
-        final Mapping clone = entries.clone();
-        checkWith(clone, context);
         try (ACLContext acl = ACL.as2(ACL.SYSTEM2)) {
             invokeWith(entries, (configurator, config) -> configurator.configure(config, context));
         }

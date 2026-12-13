@@ -71,9 +71,7 @@ public final class Mapping extends HashMap<String, CNode> implements CNode {
         Mapping clone = (Mapping) super.clone();
         clone.clear();
         this.forEach((key, value) -> {
-            if (value != null) {
-                clone.put(key, value.clone());
-            }
+            clone.put(key, value == null ? null : value.clone());
         });
         return clone;
     }
