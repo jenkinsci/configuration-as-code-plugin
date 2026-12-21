@@ -33,6 +33,8 @@ class ModelConstructor extends CustomClassLoaderConstructor {
         // otherwise a float is a java.lang.Double, which is dropped from a mapping and breaks a sequence
         this.yamlConstructors.put(Tag.FLOAT, ConstructScalar);
         this.yamlConstructors.put(Tag.STR, ConstructScalar);
+        // otherwise a timestamp such as 2024-01-01 is a java.util.Date, which is not a CNode
+        this.yamlConstructors.put(Tag.TIMESTAMP, ConstructScalar);
     }
 
     private static final Construct ConstructScalar = new AbstractConstruct() {
