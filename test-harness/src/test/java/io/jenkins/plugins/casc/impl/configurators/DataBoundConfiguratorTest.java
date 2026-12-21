@@ -34,10 +34,10 @@ import io.jenkins.plugins.casc.model.Scalar;
 import io.jenkins.plugins.casc.model.Sequence;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -257,7 +257,8 @@ class DataBoundConfiguratorTest {
     @Test
     @SuppressWarnings("unchecked")
     void exportWithSets() throws Exception {
-        HashSet<String> set = new HashSet<>();
+        // the strings are exported in the set's iteration order, so use a set with a defined order
+        Set<String> set = new TreeSet<>();
         set.add("foo");
 
         Bar bar = new Bar(set);
@@ -375,7 +376,10 @@ class DataBoundConfiguratorTest {
         assertNotNull(node);
         assertInstanceOf(Mapping.class, node);
         Mapping map = (Mapping) node;
-        assertEquals("[{qix=0, bar=false, foo=}]", map.get("anArray").toString());
+        // a Mapping is a HashMap, so compare the element's entries without depending on their order
+        Sequence anArray = (Sequence) map.get("anArray");
+        assertEquals(1, anArray.size());
+        assertEquals("{bar=false, foo=, qix=0}", new TreeMap<>((Mapping) anArray.get(0)).toString());
     }
 
     public static class Foo {
