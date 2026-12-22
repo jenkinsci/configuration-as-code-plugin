@@ -1,0 +1,6 @@
+# runtime only: the schema requires an object for a LocalDate
+unclassified:
+  scalarConfig:
+    dates:
+      - 2024-01-01
+      - "2024-01-02"

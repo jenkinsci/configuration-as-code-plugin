@@ -34,6 +34,7 @@ import io.jenkins.plugins.casc.misc.JenkinsConfiguredWithCodeRule;
 import io.jenkins.plugins.casc.misc.junit.jupiter.WithJenkinsConfiguredWithCode;
 import io.jenkins.plugins.casc.model.CNode;
 import io.jenkins.plugins.casc.model.Mapping;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -611,6 +612,15 @@ class SchemaGenerationTest {
     }
 
     @Test
+    @ConfiguredWithCode("dateScalarConfig.yml")
+    void dateFieldIsConfiguredFromUnquotedAndQuotedDates(JenkinsConfiguredWithCodeRule j) {
+        // an unquoted date used to break loading the YAML
+        assertEquals(
+                List.of(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 2)),
+                GlobalConfiguration.all().get(ScalarConfig.class).getDates());
+    }
+
+    @Test
     void stringConvertedScalarsRejectObjects(JenkinsConfiguredWithCodeRule j) throws Exception {
         assertThat(
                 validateSchema(convertYamlFileToJson(this, "invalidScalarSchemaConfig.yml")),
@@ -629,6 +639,7 @@ class SchemaGenerationTest {
         private List<Double> weights;
         private Result threshold;
         private String label;
+        private List<LocalDate> dates;
 
         @DataBoundConstructor
         public ScalarConfig() {}
@@ -676,6 +687,41 @@ class SchemaGenerationTest {
         @DataBoundSetter
         public void setThreshold(Result threshold) {
             this.threshold = threshold;
+        }
+
+        public List<LocalDate> getDates() {
+            return dates;
+        }
+
+        @DataBoundSetter
+        public void setDates(List<LocalDate> dates) {
+            this.dates = dates;
+        }
+    }
+
+    @TestExtension
+    public static class LocalDateConfigurator implements Configurator<LocalDate> {
+
+        @Override
+        public Class<LocalDate> getTarget() {
+            return LocalDate.class;
+        }
+
+        @NonNull
+        @Override
+        public Set<Attribute<LocalDate, ?>> describe() {
+            return Set.of();
+        }
+
+        @NonNull
+        @Override
+        public LocalDate configure(CNode config, ConfigurationContext context) throws ConfiguratorException {
+            return LocalDate.parse(config.asScalar().getValue());
+        }
+
+        @Override
+        public LocalDate check(CNode config, ConfigurationContext context) throws ConfiguratorException {
+            return configure(config, context);
         }
     }
 
