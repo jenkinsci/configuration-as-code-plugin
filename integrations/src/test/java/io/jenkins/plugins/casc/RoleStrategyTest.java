@@ -23,10 +23,6 @@ import io.jenkins.plugins.casc.misc.ConfiguredWithCode;
 import io.jenkins.plugins.casc.misc.JenkinsConfiguredWithCodeRule;
 import io.jenkins.plugins.casc.misc.junit.jupiter.WithJenkinsConfiguredWithCode;
 import io.jenkins.plugins.casc.model.CNode;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import jenkins.model.Jenkins;
@@ -105,26 +101,7 @@ class RoleStrategyTest {
         String exported = toYamlString(yourAttribute);
         String expected = toStringFromYamlFile(this, "RoleStrategy1Expected.yml");
 
-        assertThat(sortPermissionLists(exported), is(sortPermissionLists(expected)));
-    }
-
-    /**
-     * Sorts the entries of each {@code permissions:} list. The permissions of a role are exported in the order of an
-     * unordered set, so only the set of permissions, not their order, is defined.
-     */
-    private static String sortPermissionLists(String yaml) {
-        List<String> lines = new ArrayList<>(Arrays.asList(yaml.split("\n", -1)));
-        for (int i = 0; i < lines.size(); i++) {
-            if (lines.get(i).trim().equals("permissions:")) {
-                int end = i + 1;
-                while (end < lines.size() && lines.get(end).trim().startsWith("- \"")) {
-                    end++;
-                }
-                Collections.sort(lines.subList(i + 1, end));
-                i = end - 1;
-            }
-        }
-        return String.join("\n", lines);
+        assertThat(exported, is(expected));
     }
 
     @Test
