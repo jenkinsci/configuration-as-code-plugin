@@ -4,6 +4,7 @@ import static io.jenkins.plugins.casc.Attribute.Setter.NOP;
 import static io.jenkins.plugins.casc.ConfigurationAsCode.printThrowable;
 import static java.util.Arrays.asList;
 import static java.util.Collections.singletonList;
+import static java.util.stream.Stream.concat;
 
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
@@ -11,16 +12,20 @@ import hudson.model.Descriptor;
 import io.jenkins.plugins.casc.Attribute;
 import io.jenkins.plugins.casc.BaseConfigurator;
 import io.jenkins.plugins.casc.ConfigurationContext;
+import io.jenkins.plugins.casc.ConfigurationContext.Unknown;
 import io.jenkins.plugins.casc.Configurator;
+import io.jenkins.plugins.casc.ConfiguratorException;
 import io.jenkins.plugins.casc.RootElementConfigurator;
 import io.jenkins.plugins.casc.model.CNode;
 import io.jenkins.plugins.casc.model.Mapping;
 import io.jenkins.plugins.casc.model.Scalar;
 import io.jenkins.plugins.casc.model.Sequence;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import jenkins.model.GlobalConfigurationCategory;
 import jenkins.model.Jenkins;
 import org.apache.commons.lang3.StringUtils;
@@ -62,7 +67,7 @@ public class GlobalConfigurationCategoryConfigurator extends BaseConfigurator<Gl
         name = StringUtils.remove(name, "Global");
         name = StringUtils.remove(name, "Configuration");
         name = StringUtils.remove(name, "Category");
-        return singletonList(name.toLowerCase());
+        return singletonList(name.toLowerCase(Locale.ROOT));
     }
 
     @Override
@@ -78,6 +83,29 @@ public class GlobalConfigurationCategoryConfigurator extends BaseConfigurator<Gl
     @Override
     protected GlobalConfigurationCategory instance(Mapping mapping, ConfigurationContext context) {
         return category;
+    }
+
+    @Override
+    protected void configure(
+            Mapping config, GlobalConfigurationCategory instance, boolean dryrun, ConfigurationContext context)
+            throws ConfiguratorException {
+        if (context.getUnknown() == Unknown.warn) {
+            Set<String> known = describe().stream()
+                    .flatMap(attribute -> concat(Stream.of(attribute.getName()), attribute.getAliases().stream()))
+                    .map(name -> name.toLowerCase(Locale.ROOT))
+                    .collect(Collectors.toSet());
+            List<String> obsolete = config.keySet().stream()
+                    .filter(key -> !known.contains(key.toLowerCase(Locale.ROOT)))
+                    .toList();
+            for (String key : obsolete) {
+                CNode node = config.remove(key);
+                context.warning(
+                        node != null ? node : config,
+                        "Skipping stale configuration '" + key + "' under '" + getName()
+                                + "': its providing plugin/configurator is unavailable. Reinstall the plugin or remove this configuration from your JCasC YAML files.");
+            }
+        }
+        super.configure(config, instance, dryrun, context);
     }
 
     @NonNull
