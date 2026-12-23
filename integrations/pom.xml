@@ -24,6 +24,12 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <!-- 950 exports permissions in sorted order -->
+      <dependency>
+        <groupId>org.jenkins-ci.plugins</groupId>
+        <artifactId>role-strategy</artifactId>
+        <version>950.vd82b_802f9df0</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 
@@ -278,8 +284,6 @@
     <dependency>
       <groupId>org.jenkins-ci.plugins</groupId>
       <artifactId>role-strategy</artifactId>
-      <!-- 950 exports permissions in sorted order; remove once the plugin BOM manages this version or newer -->
-      <version>950.vd82b_802f9df0</version>
       <scope>test</scope>
     </dependency>
     <dependency>
