@@ -71,6 +71,13 @@ class JenkinsConfiguratorTest {
     }
 
     @Test
+    @ConfiguredWithCode("SystemMessageDate.yml")
+    void shouldKeepDateValueAsText(JenkinsConfiguredWithCodeRule j) {
+        // an unquoted date used to fail loading the YAML with a ClassCastException
+        assertEquals("2024-01-01", Jenkins.get().getSystemMessage());
+    }
+
+    @Test
     @ConfiguredWithCode("ConfigureLabels.yml")
     void shouldExportLabelAtoms(JenkinsConfiguredWithCodeRule j) throws Exception {
         Objects.requireNonNull(Jenkins.get().getLabelAtom("label1"))
