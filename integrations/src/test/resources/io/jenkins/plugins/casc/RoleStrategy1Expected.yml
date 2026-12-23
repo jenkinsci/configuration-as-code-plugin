@@ -22,8 +22,8 @@ roleBased:
       name: "readonly"
       pattern: ".*"
       permissions:
-      - "Overall/Read"
       - "Job/Read"
+      - "Overall/Read"
     items:
     - description: "Jobs in Folder A, but not the folder itself"
       entries:
@@ -33,8 +33,8 @@ roleBased:
       pattern: "A/.*"
       permissions:
       - "Job/Build"
-      - "Job/Delete"
       - "Job/Configure"
+      - "Job/Delete"
     - description: "Jobs in Folder B, but not the folder itself"
       entries:
       - user: "user2"
