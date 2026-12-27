@@ -1,0 +1,6 @@
+jenkins:
+  labelAtoms:
+    - name: "${LABEL_NAME}"
+      properties:
+        - myProperty:
+            value: 2

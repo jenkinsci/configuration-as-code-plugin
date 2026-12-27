@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import hudson.model.UpdateCenter;
 import hudson.model.UpdateSite;
+import io.jenkins.plugins.casc.ConfigurationAsCode;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.Configurator;
 import io.jenkins.plugins.casc.ConfiguratorRegistry;
@@ -39,5 +40,29 @@ class UpdateCenterConfiguratorTest {
         assertNotNull(node);
         Mapping site1 = node.asMapping().get("sites").asSequence().get(1).asMapping();
         assertEquals("experimental", site1.getScalarValue("id"));
+    }
+
+    @Test
+    void shouldResolveVariablesInUpdateCenterSites(JenkinsConfiguredWithCodeRule j) throws Exception {
+        System.setProperty("UPDATE_SITE_ID", "company");
+        System.setProperty("UPDATE_SITE_URL", "https://updates.example.com/update-center.json");
+        try {
+            ConfigurationAsCode.get()
+                    .configure(
+                            getClass().getResource("UpdateCenterVariables.yml").toExternalForm());
+        } finally {
+            System.clearProperty("UPDATE_SITE_ID");
+            System.clearProperty("UPDATE_SITE_URL");
+        }
+
+        List<UpdateSite> sites = j.jenkins.getUpdateCenter().getSites();
+        assertEquals(2, sites.size());
+        assertEquals("company", sites.get(0).getId());
+        assertEquals(
+                "https://updates.example.com/update-center.json", sites.get(0).getUrl());
+        assertEquals("escaped", sites.get(1).getId());
+        assertEquals(
+                "https://updates.example.com/${not_a_variable}/update-center.json",
+                sites.get(1).getUrl());
     }
 }
