@@ -111,6 +111,24 @@ class JenkinsConfiguratorTest {
         assertEquals(3, label2.getProperties().get(TestProperty.class).value);
     }
 
+    @Test
+    void shouldResolveVariablesInLabelAtomName(JenkinsConfiguredWithCodeRule j) {
+        System.setProperty("LABEL_NAME", "linux");
+        try {
+            ConfigurationAsCode.get()
+                    .configure(getClass()
+                            .getResource("ConfigureLabelsVariables.yml")
+                            .toExternalForm());
+        } finally {
+            System.clearProperty("LABEL_NAME");
+        }
+
+        LabelAtom label = Jenkins.get().getLabelAtom("linux");
+        assertNotNull(label);
+        assertThat(label.getProperties(), hasSize(1));
+        assertEquals(2, label.getProperties().get(TestProperty.class).value);
+    }
+
     public static class TestProperty extends LabelAtomProperty {
 
         public final int value;

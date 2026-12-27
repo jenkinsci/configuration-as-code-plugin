@@ -1,0 +1,7 @@
+jenkins:
+  updateCenter:
+    sites:
+      - id: "${UPDATE_SITE_ID}"
+        url: "${UPDATE_SITE_URL}"
+      - id: "escaped"
+        url: "https://updates.example.com/^${not_a_variable}/update-center.json"

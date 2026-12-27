@@ -28,7 +28,7 @@ public class LabelAtomConfigurator extends BaseConfigurator<LabelAtom> {
 
     @Override
     protected LabelAtom instance(Mapping mapping, ConfigurationContext context) throws ConfiguratorException {
-        return new LabelAtom(mapping.getScalarValue("name"));
+        return new LabelAtom(context.getSecretSourceResolver().resolve(mapping.getScalarValue("name")));
     }
 
     @NonNull

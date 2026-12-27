@@ -9,6 +9,7 @@ import io.jenkins.plugins.casc.Attribute;
 import io.jenkins.plugins.casc.BaseConfigurator;
 import io.jenkins.plugins.casc.ConfigurationContext;
 import io.jenkins.plugins.casc.ConfiguratorException;
+import io.jenkins.plugins.casc.SecretSourceResolver;
 import io.jenkins.plugins.casc.model.Mapping;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -31,7 +32,9 @@ public class UpdateSiteConfigurator extends BaseConfigurator<UpdateSite> {
 
     @Override
     protected UpdateSite instance(Mapping mapping, ConfigurationContext context) throws ConfiguratorException {
-        return new UpdateSite(mapping.getScalarValue("id"), mapping.getScalarValue("url"));
+        final SecretSourceResolver resolver = context.getSecretSourceResolver();
+        return new UpdateSite(
+                resolver.resolve(mapping.getScalarValue("id")), resolver.resolve(mapping.getScalarValue("url")));
     }
 
     @NonNull
