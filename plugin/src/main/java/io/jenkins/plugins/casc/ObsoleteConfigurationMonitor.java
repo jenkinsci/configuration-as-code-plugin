@@ -5,6 +5,7 @@ import hudson.model.AdministrativeMonitor;
 import io.jenkins.plugins.casc.model.CNode;
 import io.jenkins.plugins.casc.model.Source;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
@@ -32,6 +33,11 @@ public class ObsoleteConfigurationMonitor extends AdministrativeMonitor {
     }
 
     public void record(CNode node, String message) {
+        for (Error error : errors) {
+            if (Objects.equals(error.source, node.getSource()) && error.message.equals(message)) {
+                return;
+            }
+        }
         errors.add(new Error(node.getSource(), message));
     }
 
