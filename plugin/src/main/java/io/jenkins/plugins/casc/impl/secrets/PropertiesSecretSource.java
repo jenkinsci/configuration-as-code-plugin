@@ -4,7 +4,8 @@ import hudson.Extension;
 import io.jenkins.plugins.casc.SecretSource;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Optional;
 import java.util.Properties;
@@ -45,9 +46,9 @@ public class PropertiesSecretSource extends SecretSource {
         final String secretsPath = secretsEnv == null ? SECRETS_DEFAULT_PATH : secretsEnv;
         final File secretsFile = new File(secretsPath);
         if (secretsFile.exists() && secretsFile.isFile()) {
-            try (InputStream input = Files.newInputStream(secretsFile.toPath())) {
+            try (Reader reader = Files.newBufferedReader(secretsFile.toPath(), StandardCharsets.UTF_8)) {
                 secrets.clear();
-                secrets.load(input);
+                secrets.load(reader);
             } catch (IOException ioe) {
                 LOGGER.log(Level.WARNING, "Source properties file " + secretsPath + " could not be loaded", ioe);
             }
